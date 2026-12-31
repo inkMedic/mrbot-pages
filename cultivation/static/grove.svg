@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" preserveAspectRatio="none">
+<defs>
+  <linearGradient id="sky" x2="85%" y2="28%">
+    <stop stop-color="#145449"/><stop offset=".37" stop-color="#25806d"/><stop offset=".77" stop-color="#8acba1"/><stop offset="1" stop-color="#f0edb1"/>
+  </linearGradient>
+  <linearGradient id="mist" x1="0" y1="1" x2="1" y2=".7">
+    <stop stop-color="#134539" stop-opacity=".85"/><stop offset=".78" stop-color="#184942" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="water" x1="0" y1="1" x2="0" y2="0">
+    <stop stop-color="#267862"/><stop offset="1" stop-color="#acdcb3"/>
+  </linearGradient>
+  <radialGradient id="sun"><stop stop-color="#fffbcc"/><stop offset=".52" stop-color="#fff5be" stop-opacity=".65"/><stop offset="1" stop-color="#fff4c4" stop-opacity="0"/></radialGradient>
+  <path id="leaf" d="M0 0Q11-17 39-15Q19 2 0 0Z"/>
+  <g id="branch">
+    <path d="M0 0Q55-20 135-11Q181-4 209-23M60-13L116-42M91-14L138 4" stroke="currentColor" stroke-width="2.4" fill="none"/>
+    <use href="#leaf" x="48" y="-10"/><use href="#leaf" transform="translate(54 -13) rotate(55)"/>
+    <use href="#leaf" x="79" y="-24"/><use href="#leaf" transform="translate(87 -27) rotate(-25)"/>
+    <use href="#leaf" transform="translate(109 -39) rotate(18)"/><use href="#leaf" transform="translate(99 -11) rotate(65)"/>
+    <use href="#leaf" transform="translate(120 -3) rotate(50)"/><use href="#leaf" x="117" y="-12"/>
+    <use href="#leaf" transform="translate(140 -10) rotate(38)"/><use href="#leaf" transform="translate(166 -11) rotate(34)"/>
+    <use href="#leaf" x="152" y="-11"/><use href="#leaf" x="185" y="-15"/>
+  </g>
+  <g id="pine"><path d="M0 0l-10 1 5-8-4 1 6-9-3 1 5-13 6 12-3-1 6 11-4-2 7 8Z"/></g>
+  <g id="row">
+    <use href="#pine"/><use href="#pine" x="9" y="-3"/><use href="#pine" x="18" y="5"/><use href="#pine" x="24" y="-9"/><use href="#pine" x="33"/><use href="#pine" x="41" y="-5"/>
+    <use href="#pine" x="48"/><use href="#pine" x="56" y="-3"/><use href="#pine" x="66" y="5"/><use href="#pine" x="75" y="-7"/><use href="#pine" x="83"/><use href="#pine" x="90" y="-8"/>
+  </g>
+  <path id="spark" d="M0-8Q1-1 6 0Q1 1 0 8Q-1 1-6 0Q-1-1 0-8" fill="#fff4bf"/>
+  <path id="petal" d="M0 0Q-3-7 6-12L7-9L10-10Q10-3 0 0" fill="#ffd0cf"/>
+</defs>
+<path fill="url(#sky)" d="M0 0H800V300H0Z"/>
+<circle cx="557" cy="114" r="230" fill="url(#sun)"/>
+<circle cx="557" cy="114" r="93" fill="#fffbd3" opacity=".7"/>
+<g fill="none" stroke="#ffface" opacity=".42"><circle cx="557" cy="114" r="106"/><circle cx="557" cy="114" r="112"/></g>
+<path fill="#6dae89" opacity=".56" d="M125 111Q168 34 286 132L352 160L401 145L460 164L591 123L678 160L771 79L800 92V233H128Z"/>
+<path fill="#398a73" opacity=".6" d="M0 80L127 90L326 178L377 160L420 184L526 203L674 162L800 112V240H0"/>
+<path fill="url(#water)" d="M0 220H800V300H0Z"/>
+<g fill="#2d806a">
+  <use href="#row" transform="translate(323 192) scale(.59)"/><use href="#row" transform="translate(377 205) scale(.55)"/>
+  <use href="#row" transform="translate(421 211) scale(.48)"/><use href="#row" transform="translate(461 219) scale(.46)"/>
+  <use href="#row" transform="translate(712 183) scale(1.2)"/>
+  <path d="M0 150L338 183L383 205L488 213L520 224H0ZM800 160L715 176L563 222L800 226Z"/>
+</g>
+<g fill="#245f53">
+  <use href="#row" transform="translate(267 222) scale(.95)"/>
+  <path d="M0 185L309 210L354 218L398 237L460 251L0 266Z"/>
+  <path d="M365 135q51 11 101 0l-5 7q-47 9-91 0Zm10 20h82v6h-82zm12-12h7l-3 84h-8zm49 0h7l4 84h-8zm-23 0h6v16h-6Z"/>
+</g>
+<g fill="#edfbc3" opacity=".65"><path d="M440 229h100l-53 3zm-28 12h114l-46 2zm87 9h98l-70 3zm-96 14h134l-81 3zm25 9h65l-40 2zm37 12h135l-89 3z"/></g>
+<path fill="url(#mist)" d="M0 0H800V300H0Z"/>
+<g color="#0b4c40" fill="currentColor">
+  <use href="#branch" transform="translate(-67 16) rotate(4) scale(1.45)" opacity=".48"/>
+  <use href="#branch" transform="translate(899 6) scale(-1.28 1.3) rotate(-25)" opacity=".47"/>
+  <use href="#branch" transform="translate(870 30) scale(-.97 1) rotate(-62)" opacity=".56"/>
+  <use href="#branch" transform="translate(-80 294) rotate(-9) scale(1.58)" opacity=".8"/>
+</g>
+<g color="#abda80" fill="currentColor">
+  <use href="#branch" transform="translate(-69 300) rotate(7)" opacity=".5"/>
+  <use href="#branch" transform="translate(834 7) scale(-.85 .86) rotate(-37)" opacity=".9"/>
+</g>
+<use href="#petal" x="318" y="62"/><use href="#petal" transform="translate(471 79) rotate(92) scale(1.4)"/>
+<use href="#petal" transform="translate(368 276) rotate(65)"/><use href="#petal" transform="translate(743 142) rotate(185) scale(1.5)"/>
+<use href="#spark" x="275" y="108"/><use href="#spark" x="393" y="44"/><use href="#spark" x="340" y="213"/><use href="#spark" x="121" y="18"/>
+<g fill="#fff5ac"><circle cx="310" cy="245" r="3"/><circle cx="399" cy="89" r="2"/><circle cx="231" cy="40" r="1.8"/><circle cx="378" cy="121" r="2.5"/><circle cx="332" cy="76" r="2"/></g>
+</svg>
