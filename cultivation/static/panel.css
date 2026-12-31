@@ -189,7 +189,25 @@ footer{justify-content:center;margin:24px 0;color:var(--caption);gap:18px;font-s
 footer a,.primary,.original{padding:10px 18px;background:white;border:1px solid var(--line);font-weight:600;color:var(--accent);border-radius:40px}
 .empty{text-align:center;padding:42px 16px}
 .empty h1,.empty h2{justify-content:center}
-.avatar{width:116px;border-radius:50%;background:var(--selection);margin-bottom:16px}
+.album-empty,.past-status,.past-more{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--caption);font-size:14px}
+.album-empty{padding:14px 8px;background:#eaf2e7;border-radius:18px;flex-wrap:wrap}
+.album-empty a,.past-month h2 a{color:var(--accent);font-weight:600}
+.earlier{margin-top:26px}
+.past-month{margin-bottom:26px}
+.past-month h2{font-size:17px;margin-bottom:14px}
+.past-month h2::after{content:"";height:1px;background:var(--line);flex:1}
+.past-month h2 a{order:1;font-size:13px;gap:2px;padding:7px}
+.past-more{margin:0 auto;padding:10px 17px;border-radius:24px;background:white;color:var(--accent);border:1px solid var(--line);font-weight:600}
+.past-more .icon,.past-month h2 a .icon,.album-empty .icon{width:17px;height:17px}
+.past-more:disabled{display:none}
+.past-status:not(:empty){margin-bottom:12px}
+.past-loading{display:flex;justify-content:center;gap:10px}
+.past-loading i{width:clamp(64px,20vw,105px);aspect-ratio:3/4;background:#dcebe3;border-radius:14px}
+@media(prefers-reduced-motion:no-preference){
+  .past-loading i{animation:pulse .9s ease-in-out alternate infinite}
+  .past-loading i:nth-child(2){animation-delay:.15s}
+  .past-loading i:nth-child(3){animation-delay:.3s}
+}
 .primary{background:var(--accent);color:white;margin:20px auto 0;width:fit-content;border:0}
 .primary:hover{background:#285b36}
 .activity{margin-top:25px}
@@ -244,6 +262,9 @@ article.sheet{background:linear-gradient(130deg,#fff,#fff9e9);border-color:#efe4
 article h2 .icon{color:#c58932}
 article h3{font-size:22px;color:#975914;margin:14px 0 8px}
 article b{line-height:1.8}
+.legacy-note{display:flex;align-items:center;gap:14px}
+.legacy-note .chibi{width:clamp(65px,18vw,100px)}
+.legacy-note p{margin:0;color:#755326;line-height:1.7}
 
 .loading div{height:236px;margin-bottom:26px;background:#dfece2;border-radius:24px;}
 .loading div:last-child{height:360px}

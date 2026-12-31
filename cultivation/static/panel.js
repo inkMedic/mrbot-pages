@@ -15,7 +15,7 @@ const main = document.querySelector('main');
 // Motion is optional. A stale WebView cache or a partial static upload must
 // never prevent signing in, reading profiles or submitting an action.
 let motion;
-import('./motion.js?v=20261231-7').then(module=>{
+import('./motion.js?v=20261231-8').then(module=>{
   motion=module;
   if(main.getAttribute('aria-busy')==='false')motion.view(main);
 }).catch(()=>{});
@@ -55,9 +55,11 @@ function url(page, fields={}) {
   return home + (external?'':page) + (search?'?'+search:'');
 }
 const serial = c => 'No.' + c.number.padStart(4, '0');
-const stars = c => html`<span class="stars" aria-label="${c.stars} 星"><span aria-hidden="true">${'★'.repeat(c.stars)}<i>${'★'.repeat(8-c.stars)}</i></span></span>`;
+const stars = c => c.stars>=0 && c.stars<=8
+  ? html`<span class="stars" aria-label="${c.stars} 星"><span aria-hidden="true">${'★'.repeat(c.stars)}<i>${'★'.repeat(8-c.stars)}</i></span></span>`
+  : html`<span class="stars">${c.stars} 星</span>`;
 const art = (c, framed=false) => c.art
-  ? html`<img class="art" loading="lazy" ${external?"data-art":"src"}="${backend}art/${c.level.toLowerCase()}${c.variant}.webp${framed?'?frame=1':''}" alt="${c.title || '未记录签题'} 卡面">`
+  ? html`<img class="art" loading="lazy" ${external?"data-art":"src"}="${backend}art/${c.level.toLowerCase()}${c.variant}.webp${framed?'?frame=1':''}" alt="${c.title || c.level} 卡面">`
   : html`<span class="missing">暂无卡面</span>`;
 // Keep the original framed download separate. NY artwork already includes its own print.
 function cardFace(c, size) {
@@ -75,7 +77,6 @@ function cardFace(c, size) {
     ${ur && size==='mount'?html`<span class="glints" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`:''}
   </span>`;
 }
-const emptyPortrait = html`<img class="avatar" ${external?"data-art":"src"}="${backend}art/a-image100.png" alt="">`;
 // Match the low-stat warnings in the QQ status card. A need for care
 // takes precedence even when the current activity caused the low stat.
 function condition(p) {
@@ -171,13 +172,14 @@ function navigation(month) {
   }).join('');
 }
 
+const monthLabel = month => month.slice(0,4)+' 年 '+Number(month.slice(5))+' 月';
 function header(data) {
   if (data.month) {
     const {month, level, previous, following, today} = data;
     const tab = section === 'stats' ? 'stats' : '';
     context.innerHTML = html`<div class="month">
       ${month > '2000-01' ? html`<a href="${url(tab,{month:previous,level})}" aria-label="上个月">${icon('prev')}</a>` : ''}
-      <label>${icon('calendar')}${month.slice(0,4)} 年 ${Number(month.slice(5))} 月
+      <label>${icon('calendar')}${monthLabel(month)}
         <input type="month" aria-label="选择月份" min="2000-01" max="${today}" value="${month}">
       </label>
       ${month < today ? html`<a href="${url(tab,{month:following,level})}" aria-label="下个月">${icon('next')}</a>` : ''}
@@ -245,6 +247,18 @@ function distribution({counts,month,total,levels}) {
   </section>`;
 }
 
+function cardGrid({cards,month,level,page}) {
+  return html`<div class="grid">${cards.map(c => html`
+    <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page})}">
+      ${cardFace(c,'illustration')}
+      <div class="caption">
+        <div><b>${c.title || '旧版卡片'}</b><small>${c.day.slice(5).replace('-', '/')}</small></div>
+        <span class="serial">${serial(c)}</span>
+        ${!activeRoom ? html`<span class="card-source"><span>${cardSource(c)}</span></span>` : ''}
+      </div>
+    </a>`)}</div>`;
+}
+
 function album(data) {
   const {cards, month, level, levels, page, pages, matches} = data;
   const filters = ['', ...levels].map(key => html`
@@ -259,25 +273,74 @@ function album(data) {
     </form>
     <div class="chips" aria-label="稀有度">${filters}</div>
   </div>`;
-  const grid = html`<div class="grid">${cards.map(c => html`
-    <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page})}">
-      ${cardFace(c,'illustration')}
-      <div class="caption">
-        <div><b>${c.title || '未记录签题'}</b><small>${c.day.slice(5).replace('-', '/')}</small></div>
-        <span class="serial">${serial(c)}</span>
-        ${!activeRoom ? html`<span class="card-source"><span>${cardSource(c)}</span></span>` : ''}
-      </div>
-    </a>`)}</div>
+  const grid = html`${cardGrid(data)}
     ${pages > 1 ? html`<footer>
       ${page>1 ? html`<a href="${url('',{month,level,page:page-1})}">${icon('prev')}上一页</a>` : ''}
       ${page} / ${pages}
       ${page<pages ? html`<a href="${url('',{month,level,page:page+1})}">下一页${icon('next')}</a>` : ''}
     </footer>` : ''}`;
-  const empty = html`<div class="sheet empty">${emptyPortrait}${level
-    ? html`<h2>这个月还没有 ${level} 卡片</h2><a class="primary" href="${url('', {month})}">查看全部稀有度</a>`
-    : html`<h2>这个月还没有抽卡记录</h2><p>选择档案抽取今天的卡片，或切换月份查看往期记录。</p>`}
-    </div>`;
-  return html`<div class="overview">${hero(data)}${distribution(data)}</div>${toolbar}${cards.length ? grid : empty}`;
+  const empty = html`<div class="album-empty">${icon('album')}这个月还没有${level ? ' '+level+' 卡片' : '抽卡记录'}
+    ${level?html`<a href="${url('',{month})}">清除筛选</a>`:''}</div>`;
+  const earlier = month>'2000-01' ? html`<section class="earlier" aria-label="往期卡片">
+    <div class="past-status" role="status"></div>
+    <button class="past-more">${icon('clock')}往期卡片${icon('down')}</button>
+  </section>` : '';
+  return html`<div class="overview">${hero(data)}${distribution(data)}</div>${toolbar}${cards.length ? grid : empty}${earlier}`;
+}
+
+// Reuse the authorized monthly view. Leave the selected month's totals and filters intact.
+function bindEarlier(data) {
+  const section=main.querySelector('.earlier');
+  if(!section)return;
+  const status=section.querySelector('.past-status');
+  const more=section.querySelector('.past-more');
+  const room=activeRoom, level=data.level;
+  let month=data.previous;
+  async function earlier(limit) {
+    if(more.disabled || month<'2000-01')return;
+    more.disabled=true;
+    status.setAttribute('aria-busy','true');
+    status.innerHTML=html`<div class="past-loading" aria-label="正在读取往期卡片"><i></i><i></i><i></i></div>`.value;
+    try {
+      let found=false;
+      // Auto-load at most one month. A button press may skip two empty months.
+      for(let i=0;i<limit && month>='2000-01';i++) {
+        const args=new URLSearchParams({month,level});
+        if(room)args.set('room',room);
+        const page=await request('album?'+args);
+        if(!section.isConnected || activeRoom!==room)return;
+        if(page.month!==month || page.level!==level || !(page.previous<month))throw new Error();
+        const label=monthLabel(month);
+        if(page.cards.length) {
+          const block=document.createElement('section');
+          block.className='past-month';
+          block.innerHTML=html`<h2>${icon('calendar')}${label}
+            <a href="${url('',{month,level})}">${page.pages>1?'全部 '+page.matches+' 张':'查看当月'}${icon('next')}</a>
+          </h2>${cardGrid(page)}`.value;
+          section.insertBefore(block,status);
+          loadArt(block);
+          fillGroupNames();
+          motion?.reveal(block.querySelectorAll('.ticket'));
+          found=true;
+          month=page.previous;
+          break;
+        }
+        month=page.previous;
+      }
+      more.hidden=month<'2000-01';
+      status.textContent=more.hidden && !found ? '没有更早的卡片了' : '';
+      const next=found ? '查看更早的卡片' : '查看 '+monthLabel(month)+'及更早卡片';
+      more.innerHTML=html`${icon('clock')}${next}${icon('down')}`.value;
+    } catch {
+      status.textContent='暂时无法读取往期卡片';
+      more.innerHTML=html`${icon('refresh')}重新加载`.value;
+    } finally {
+      status.removeAttribute('aria-busy');
+      more.disabled=false;
+    }
+  }
+  more.onclick=()=>earlier(3);
+  if(!data.cards.length)earlier(1);
 }
 
 function stats(data) {
@@ -381,11 +444,11 @@ function draw(c) {
         </g>
       </svg>`:''}
       ${cardFace(c,'mount')}
-      <button class="original">${icon('zoom')}查看原卡</button>
+      ${c.art?html`<button class="original">${icon('zoom')}查看原卡</button>`:''}
     </section>
     <section class="sheet summary">
       <h2>${icon('album')}抽卡详情</h2>
-      <div class="title"><strong>${c.title || '未记录签题'}</strong> ${stars(c)}</div>
+      <div class="title"><strong>${c.title || c.level}</strong> ${stars(c)}</div>
       <span class="serial">${serial(c)}</span>
       <dl>
         <dt>${icon('calendar')}抽卡时间</dt><dd>${c.time}（北京时间）</dd>
@@ -394,12 +457,13 @@ function draw(c) {
         <dt>${icon(scopeIcon(c.scope))}抽卡会话</dt><dd>${c.scope==='c2c'?'个人':cardSource(c)}</dd>
       </dl>
     </section>
-    <article class="sheet">
+    ${c.fortune?html`<article class="sheet">
       <h2>${icon('spark')}本次签文</h2>
-      ${c.fortune ? html`
-        <b>${c.fortune.sign}</b><p>${c.fortune.interpretation}</p>` : html`<p>这次抽卡没有可用的签文记录。</p>`}
-    </article>
-    <dialog aria-label="原卡卡面">${art(c,true)}<button class="primary" data-open="close">关闭</button></dialog>
+      <b>${c.fortune.sign}</b><p>${c.fortune.interpretation}</p>
+    </article>`:html`<article class="sheet legacy-note">
+      ${chibi('night')}<p>很抱歉，旧版没有记录卡片详情噢...</p>
+    </article>`}
+    ${c.art?html`<dialog aria-label="原卡卡面">${art(c,true)}<button class="primary" data-open="close">关闭</button></dialog>`:''}
   </div>`;
 }
 
@@ -539,6 +603,7 @@ async function load() {
       if(activeRoom && !current)throw new PanelError('当前档案已失效，请重新选择。',403);
       if(current)rememberChoice(current);
       show(html`${chooser(current || null)}${content}`);
+      if(section==='album')bindEarlier(data);
       trackActivity(data.companion, Date.parse(data.serverTime)-Date.now());
       bindChoice(main,choices,choice=>{
         const next=new URLSearchParams(query);
@@ -1047,7 +1112,7 @@ function poolView(data) {
   return html`<div class="pool-count"><b>今日第 ${data.cycle} 池</b><span>剩余 ${data.left} / ${data.size} 张</span></div>
     ${progress(data.left,data.size,'卡池剩余')}<p>本会话累计 ${data.total} 张，含 ${data.rare} 张 UR。你已连续抽卡 ${data.streak} 天。</p>
     <div class="pool">${data.cards.map(c=>{
-      const body=html`${cardFace(c,'mini')}<b>${c.title || '未记录签题'}</b><small class="${c.level}">${c.level}${icon('star')}${c.stars}</small>`;
+      const body=html`${cardFace(c,'mini')}<b>${c.title || '旧版卡片'}</b><small class="${c.level}">${c.level}${icon('star')}${c.stars}</small>`;
       return c.number?html`<a href="${url('draw/'+c.number)}">${body}</a>`:html`<div>${body}</div>`;
     })}</div>${command('draw','今日抽卡')}`;
 }
