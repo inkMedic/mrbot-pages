@@ -121,6 +121,8 @@ export function view(root,previous) {
 function unveil(card) {
   const frame=card.closest('.mount');
   if(!frame || frame.classList.contains('unveiled') || reduce.matches)return;
+  if(visibility)visibility.observe(frame);
+  else frame.classList.add('in-view');
   frame.classList.add('unveiled');
   play(frame,[
     {opacity:0,transform:'perspective(960px) rotateY(-68deg) rotateZ(8deg) translateY(24px) scale(.84)'},

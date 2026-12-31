@@ -7,13 +7,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f9f1">
 <title>丛雨丸养成面板</title>
-<link rel="stylesheet" href="/cultivation/static/panel.css?v=20261231-4">
-<link rel="stylesheet" href="/cultivation/static/motion.css?v=20261231-3">
-<link rel="modulepreload" href="/cultivation/static/motion.js?v=20261231-3">
-<script type="module" src="/cultivation/static/panel.js?v=20261231-4"></script>
+<link rel="stylesheet" href="/cultivation/static/panel.css?v=20261231-5">
+<link rel="stylesheet" href="/cultivation/static/motion.css?v=20261231-5">
+<link rel="modulepreload" href="/cultivation/static/motion.js?v=20261231-5">
+<script type="module" src="/cultivation/static/panel.js?v=20261231-5"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="symbols"><defs>
+<linearGradient id="foil-gold" x2="0" y2="1">
+  <stop stop-color="#fffde4"/><stop offset=".32" stop-color="#ffef6e"/><stop offset=".51" stop-color="#ffbd29"/>
+  <stop offset=".54" stop-color="#fffcb3"/><stop offset=".76" stop-color="#fff551"/><stop offset="1" stop-color="#ffb119"/>
+</linearGradient>
+<linearGradient id="foil-rose" x1=".3" y1=".2" x2=".94" y2="1">
+  <stop stop-color="#8924fc" stop-opacity=".65"/><stop offset=".45" stop-color="#ff22bd" stop-opacity=".85"/>
+  <stop offset="1" stop-color="#af0865"/>
+</linearGradient>
+<path id="foil-star" d="M0-10C1-2 2-1 8 0 2 1 1 2 0 10-1 2-2 1-8 0-2-1-1-2 0-10Z"/>
+<path id="ur-type" fill-rule="evenodd" d="M0 0H12V25Q12 32 19 32T26 25V0H38V25Q38 42 19 42T0 25Z
+ M43 0H63Q80 0 80 14Q80 23 71 26L81 41H67L59 28H55V41H43Z M55 9V19H62Q68 19 68 14T62 9Z"/>
+<symbol id="ur-seal" viewBox="0 0 140 140">
+  <path fill="url(#foil-rose)" d="M0 140 140 0V140Z"/>
+  <path fill="#ffebff" opacity=".23" d="M140 20 77 140h19Zm0 50L30 140H14Zm0 58-50-34 50 22Z"/>
+  <path fill="none" stroke="url(#foil-gold)" stroke-width="2.5" d="M1 140 140 1"/>
+  <path stroke="#fff5be" opacity=".9" d="m9 140 72-72m17-17 42-42"/>
+  <g transform="translate(52 76) skewX(-10)" stroke-linejoin="round">
+    <use href="#ur-type" transform="translate(0 2.3)" stroke="#740853" stroke-width="4"/>
+    <use href="#ur-type" fill="url(#foil-gold)" stroke="#fff8b1" stroke-width="1.1"/>
+  </g>
+  <g fill="#fffbd6"><use href="#foil-star" x="90" y="59"/><use href="#foil-star" transform="translate(129 79) scale(.62)"/>
+    <use href="#foil-star" transform="translate(35 127) scale(.55)"/></g>
+</symbol>
 <symbol id="album" viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="17" rx="3"/><path d="M5 6 2 18q-.4 2 2 2.5l7 1.5M11 14l3-3 2 2 2-2M12 7h.1"/></symbol>
 <symbol id="stats" viewBox="0 0 24 24"><path d="M4 21h16M5 17V9h3v8zm6 0V3h3v14zm6 0v-5h3v5z"/></symbol>
 <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>

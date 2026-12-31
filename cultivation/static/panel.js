@@ -15,7 +15,7 @@ const main = document.querySelector('main');
 // Motion is optional. A stale WebView cache or a partial static upload must
 // never prevent signing in, reading profiles or submitting an action.
 let motion;
-import('./motion.js?v=20261231-3').then(module=>{
+import('./motion.js?v=20261231-5').then(module=>{
   motion=module;
   if(main.getAttribute('aria-busy')==='false')motion.view(main);
 }).catch(()=>{});
@@ -59,6 +59,22 @@ const stars = c => html`<span class="stars" aria-label="${c.stars} 星"><span ar
 const art = (c, framed=false) => c.art
   ? html`<img class="art" loading="lazy" ${external?"data-art":"src"}="${backend}art/${c.level.toLowerCase()}${c.variant}.webp${framed?'?frame=1':''}" alt="${c.title || '未记录签题'} 卡面">`
   : html`<span class="missing">暂无卡面</span>`;
+// Keep the original framed download separate. NY artwork already includes its own print.
+function cardFace(c, size) {
+  const framed=c.art && c.level!=='NY';
+  const ur=framed && c.level==='UR';
+  const grade=ur
+    ? html`<svg class="ur-seal" viewBox="0 0 140 140" role="img" aria-label="UR"><use href="#ur-seal"/></svg>`
+    : html`<b class="ribbon">${c.level}</b>`;
+  return html`<span class="${size} ${c.level} ${framed?'framed':''}">
+    <span class="card-print">
+      ${art(c)}
+      ${size==='illustration'?html`<span class="foil">${stars(c)}${!ur?icon('zoom'):''}</span>`:''}
+      ${ur || (size!=='mini' && c.level!=='NY')?grade:''}
+    </span>
+    ${ur && size==='mount'?html`<span class="glints" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`:''}
+  </span>`;
+}
 const emptyPortrait = html`<img class="avatar" ${external?"data-art":"src"}="${backend}art/a-image100.png" alt="">`;
 // Match the low-stat warnings in the QQ status card. A need for care
 // takes precedence even when the current activity caused the low stat.
@@ -245,10 +261,7 @@ function album(data) {
   </div>`;
   const grid = html`<div class="grid">${cards.map(c => html`
     <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page})}">
-      <div class="illustration">${art(c)}
-        <b class="ribbon">${c.level}</b>
-        <div class="foil">${stars(c)}${icon('zoom')}</div>
-      </div>
+      ${cardFace(c,'illustration')}
       <div class="caption">
         <div><b>${c.title || '未记录签题'}</b><small>${c.day.slice(5).replace('-', '/')}</small></div>
         <span class="serial">${serial(c)}</span>
@@ -292,15 +305,59 @@ function stats(data) {
 }
 
 const scopeIcon=type=>type==='group'?'people':type==='c2c'?'person':'cards';
+// An optional name lookup must not delay the rest of a profile or card.
+const knownNames=new Map();
+let naming=false;
+function groupLabel(c) {
+  if(c.source!=='未知群聊' || !c.room)return c.source;
+  return knownNames.get(c.room) || html`<span data-group-name="${c.room}" role="status" aria-label="正在读取群名"></span>`;
+}
+async function fillGroupNames() {
+  if(naming)return;
+  naming=true;
+  try {
+    while(true) {
+      const fields=[...document.querySelectorAll('[data-group-name]')].filter(el=>!el.closest('dialog:not([open])'));
+      const rooms=[...new Set(fields.map(el=>el.dataset.groupName))].slice(0,6);
+      if(!rooms.length)return;
+      const args=new URLSearchParams();
+      for(const room of rooms)args.append('room',room);
+      try {
+        const names=await apiFetch('api/group-names?'+args,{},async r=>r.ok?(await r.json()).names:null);
+        for(const room of rooms) {
+          const value=names?.[room];
+          if(typeof value==='string' && value.trim())knownNames.set(room,value);
+        }
+      } catch { /* Optional metadata may be unavailable even when the profile is usable. */ }
+      // Match the opaque room again. The user may have switched while QQ was answering.
+      for(const el of document.querySelectorAll('[data-group-name]')){
+        const room=el.dataset.groupName;
+        if(rooms.includes(room))el.replaceWith(knownNames.get(room) || '未知群聊');
+      }
+      const search=switcher.querySelector('input');
+      if(search?.value)search.oninput?.();
+    }
+  } finally { naming=false; }
+}
 function cardSource(c) {
   const personal=c.scope==='c2c';
-  return html`<span class="source-kind">${personal?'个人':'群聊'}</span><bdi>${personal?c.bot:c.source}</bdi>`;
+  return html`<span class="source-kind">${personal?'个人':'群聊'}</span><bdi>${personal?c.bot:groupLabel(c)}</bdi>`;
 }
 
 function draw(c) {
   return html`<div class="detail ${c.level}">
     <section class="showcase">
-      <div class="mount">${art(c)}<b class="ribbon">${c.level}</b></div>
+      ${c.level==='UR'?html`<svg class="constellation" viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <g fill="none" stroke="#ffddfd" stroke-width=".7" opacity=".38" transform="rotate(-38 200 190)">
+          <ellipse cx="200" cy="190" rx="222" ry="92"/><ellipse cx="200" cy="190" rx="227" ry="98" stroke-dasharray="1 7"/>
+        </g>
+        <g fill="#fff4bc">
+          <use href="#foil-star" x="46" y="259"/><use href="#foil-star" transform="translate(355 115) scale(1.24)"/>
+          <use href="#foil-star" transform="translate(339 128) scale(.51)"/><use href="#foil-star" transform="translate(46 99) scale(.62)"/>
+          <use href="#foil-star" transform="translate(363 312) scale(.58)"/><use href="#foil-star" transform="translate(73 364) scale(.73)"/>
+        </g>
+      </svg>`:''}
+      ${cardFace(c,'mount')}
       <button class="original">${icon('zoom')}查看原卡</button>
     </section>
     <section class="sheet summary">
@@ -325,6 +382,7 @@ function draw(c) {
 
 function show(markup,previous) {
   main.innerHTML = markup.value;
+  fillGroupNames();
   loadArt(main);
   main.setAttribute('aria-busy', 'false');
   motion?.view(main,previous);
@@ -569,7 +627,7 @@ function selectedChoice(){
 }
 function chosen(){
   const c=selectedChoice();
-  return c.scope==='c2c'?c.bot:c.source;
+  return c.scope==='c2c'?c.bot:groupLabel(c);
 }
 function targetLabel() {
   const c=selectedChoice();
@@ -579,7 +637,7 @@ function targetLabel() {
 function profileName(c) {
   if(!c)return '全部抽卡记录';
   if(!c.source)return c.label;
-  return c.scope==='c2c'?'我的丛雨':c.source;
+  return c.scope==='c2c'?'我的丛雨':groupLabel(c);
 }
 function profileMark(c) {
   if(!c)return html`<span class="profile-mark collection">${icon('cards')}</span>`;
@@ -660,13 +718,15 @@ function chooseProfile(choices,current,onChange,records) {
     rows.forEach((row,i)=>{
       row.hidden=!groups[i].some(j=>{
         const c=choices[j];
-        return [profileName(c),c.bot,c.source,c.scope==='c2c'?viewer.nickname:''].join(' ').toLowerCase().includes(search);
+        return [c.bot,c.scope==='c2c'?'我的丛雨 '+viewer.nickname:knownNames.get(c.room) || c.source || c.label]
+          .join(' ').toLowerCase().includes(search);
       });
       if(row.tagName==='DETAILS')row.open=Boolean(search)||groups[i].some(j=>choices[j].room===current);
     });
     switcher.querySelector('p').hidden=Array.from(rows).some(row=>!row.hidden);
   };
   openDialog(switcher);
+  fillGroupNames();
   switcher.scrollTop=0;
   motion?.reveal(switcher.querySelectorAll('.profile-list > *'));
 }
@@ -846,6 +906,7 @@ function modal(title, content) {
     <button data-open="close" aria-label="关闭弹窗">${icon('close')}</button></div>${content}`.value;
   loadArt(popup);
   openDialog(popup);
+  fillGroupNames();
   popup.scrollTop=0;
   motion?.dialogContent(popup,height);
 }
@@ -964,7 +1025,7 @@ function poolView(data) {
   return html`<div class="pool-count"><b>今日第 ${data.cycle} 池</b><span>剩余 ${data.left} / ${data.size} 张</span></div>
     ${progress(data.left,data.size,'卡池剩余')}<p>本会话累计 ${data.total} 张，含 ${data.rare} 张 UR。你已连续抽卡 ${data.streak} 天。</p>
     <div class="pool">${data.cards.map(c=>{
-      const body=html`${art(c)}<b>${c.title || '未记录签题'}</b><small class="${c.level}">${c.level}${icon('star')}${c.stars}</small>`;
+      const body=html`${cardFace(c,'mini')}<b>${c.title || '未记录签题'}</b><small class="${c.level}">${c.level}${icon('star')}${c.stars}</small>`;
       return c.number?html`<a href="${url('draw/'+c.number)}">${body}</a>`:html`<div>${body}</div>`;
     })}</div>${command('draw','今日抽卡')}`;
 }
@@ -984,7 +1045,7 @@ async function openInfo(op) {
   if(ad) {
     const text=op==='reward'?'/激励':'/广告复活';
     modal(title,html`<strong>今天还可发送 ${data.remaining} 次激励</strong><p>${data.pending?'已有待观看的激励，请到机器人私聊查看。':!data.remaining?'今日次数已用完，明天再来吧。':
-      '在「'+chosen()+'」发出指令，再到 QQ 机器人私聊观看广告，奖励在平台确认后到账。'}</p>
+      html`在「${chosen()}」发出指令，再到 QQ 机器人私聊观看广告，奖励在平台确认后到账。`}</p>
       ${data.pending||!data.remaining?'':html`<button class="copy" data-copy="${text}">复制指令 ${text}</button>`}
       ${trigger('refresh','刷新档案','refresh')}`);
   } else if(op==='pool') modal(title,poolView(data));
