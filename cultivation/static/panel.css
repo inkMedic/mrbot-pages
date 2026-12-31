@@ -322,19 +322,22 @@ article b{line-height:1.8}
 .task{position:relative;background:white;border-radius:26px;justify-content:start;text-align:left;padding:15px 12px;gap:14px}
 /* The source sheets have equal cells. Keep each scene intact even on narrow cards. */
 .chibi{
-  display:block;flex:none;aspect-ratio:1;pointer-events:none;mix-blend-mode:multiply;
+  display:block;flex:none;aspect-ratio:1;pointer-events:none;
   background-repeat:no-repeat;background-size:300% 200%;background-position:var(--x,0%) var(--y,0%)
 }
-.atlas-work{background-image:url(chibi-work.webp)}
-.atlas-date{background-image:url(chibi-date.webp)}
-.atlas-shop{background-image:url(chibi-shop.webp)}
-.atlas-interact{background-image:url(chibi-interact.webp)}
-.atlas-goods1{background-image:url(chibi-goods1.webp)}
-.atlas-goods2{background-image:url(chibi-goods2.webp)}
-.atlas-goods3{background-image:url(chibi-goods3.webp)}
-.atlas-goods4{background-image:url(chibi-goods4.webp)}
+.atlas-work{background-image:url(chibi-work.webp?v=2)}
+.atlas-date{background-image:url(chibi-date.webp?v=2)}
+.atlas-shop{background-image:url(chibi-shop.webp?v=2)}
+.atlas-interact{background-image:url(chibi-interact.webp?v=2)}
+.atlas-goods1{background-image:url(chibi-goods1.webp?v=2)}
+.atlas-goods2{background-image:url(chibi-goods2.webp?v=2)}
+.atlas-goods3{background-image:url(chibi-goods3.webp?v=2)}
+.atlas-goods4{background-image:url(chibi-goods4.webp?v=2)}
 .atlas-interact,.atlas-goods3{background-size:300% 300%;--row-step:50%}
 .atlas-goods1,.atlas-goods2{background-size:400% 300%;--row-step:50%;--col-step:calc(100% / 3)}
+/* 相邻的厨师帽和烧鹅餐盘碰到了格线，只裁掉这两格空白边缘透出的部分。 */
+.atlas-work.col-1.row-0{clip-path:inset(0 0 0.6%)}
+.atlas-goods1.col-1.row-2{clip-path:inset(0 1.6% 0 0)}
 .col-1{--x:var(--col-step,50%)}
 .col-2{--x:calc(2 * var(--col-step,50%))}
 .col-3{--x:100%}
@@ -372,7 +375,7 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
 /* Store */
 .market section{display:flex;justify-content:space-between;align-items:center;background:#c4f0d1;min-height:190px;padding:22px 7%;border-radius:32px;position:relative;overflow:hidden;isolation:isolate}
 .market section+section{background:#e9e0ff;color:#493167}
-.market .chibi{position:absolute;right:5%;width:40%;max-width:166px;background-color:white;border-radius:26px;mix-blend-mode:normal;box-shadow:0 0 0 7px white;transform:rotate(4deg)}
+.market .chibi{position:absolute;right:5%;width:40%;max-width:166px;transform:rotate(4deg)}
 .market h2{font-size:28px}
 .market .money{font-size:41px;letter-spacing:-.04em}
 .market .money .icon{width:35px;height:35px;fill:#ffe181}
@@ -396,7 +399,6 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
 .extras section>button{width:100%;justify-content:start;padding:14px;gap:14px}
 .extras .icon{color:var(--accent)}
 .extras .voices{background:#d4f2d3}
-.voices .chibi{border-radius:18px;background-color:white;box-shadow:0 0 0 6px white;mix-blend-mode:normal}
 .voices div{margin-top:15px;flex-wrap:wrap}
 .voices button{background:white;flex:1;font-size:14px}
 #popup,#switcher{padding:24px;max-height:90vh;max-height:90dvh;overflow-wrap:anywhere}
@@ -495,7 +497,7 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
   .market h2{font-size:20px}.market .money{font-size:25px}.market .money .icon{width:24px}
   .market button[data-open]{font-size:12px;gap:4px;padding:6px 10px}
   .market button[data-open=odds]{padding:0}
-  .market .chibi{width:33%;max-width:82px;top:10px;right:10px;border-radius:14px;box-shadow:0 0 0 4px white}
+  .market .chibi{width:33%;max-width:82px;top:10px;right:10px}
   .market section{min-height:178px}
   .market section>div{width:100%}
   .market button[data-open=lottery],.market button[data-open=reward]{min-height:40px;width:100%}

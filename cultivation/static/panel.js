@@ -1,5 +1,5 @@
 // The standalone upload has an index page at the site root and needs no SPA rewrite.
-const external = document.documentElement.hasAttribute('data-standalone') || location.origin === 'https://mrbot.nappig.com';
+const external = document.documentElement.hasAttribute('data-standalone') || location.origin === 'https://msbot.nappig.com';
 const home = external ? '/' : new URL('../',import.meta.url).pathname;
 const backend = external ? 'https://apis.pilitek.com/ytgame/cultivation/remote/' : home;
 const sessionKey = 'cv-session';
