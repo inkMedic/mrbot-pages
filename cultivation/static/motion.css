@@ -62,7 +62,6 @@
   #viewer[aria-busy=false],.member-face img{animation:appear .34s ease-out}
   nav a[aria-current=page] .icon,.segments button[aria-pressed=true] .icon,
   .rank-tabs button[aria-pressed=true] .icon{animation:pop .38s var(--spring)}
-  .viewer-banner>.icon{animation:petals-in .76s ease-out}
   .profile-row[aria-pressed=true] .profile-favor .icon{animation:pop .42s .14s var(--spring) backwards}
   details[open] > button{animation:unfold .28s ease-out}
   .ring circle[class]{animation:trace .8s .16s cubic-bezier(.23,.74,.2,1) backwards}
@@ -137,7 +136,6 @@
 @keyframes turn{to{transform:rotate(360deg)}}
 @keyframes unfold{from{opacity:0;transform:translateY(10px)}}
 @keyframes sheet-in{from{opacity:0;transform:translateY(var(--shift)) scale(.92)}}
-@keyframes petals-in{from{transform:rotate(-40deg) scale(.6);opacity:0}}
 @keyframes point{from{transform:translateX(-6px);opacity:.2}}
 @keyframes scan{from{transform:translateX(-105%)}to{transform:translateX(105%)}}
 @keyframes iridescence{
