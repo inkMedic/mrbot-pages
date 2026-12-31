@@ -15,7 +15,7 @@ const main = document.querySelector('main');
 // Motion is optional. A stale WebView cache or a partial static upload must
 // never prevent signing in, reading profiles or submitting an action.
 let motion;
-import('./motion.js?v=20261231-6').then(module=>{
+import('./motion.js?v=20261231-7').then(module=>{
   motion=module;
   if(main.getAttribute('aria-busy')==='false')motion.view(main);
 }).catch(()=>{});
@@ -24,7 +24,6 @@ const exit = document.querySelector('header form');
 const params = new URLSearchParams(location.search);
 const path = external ? params.get('pagePath') || '' : location.pathname.slice(home.length).replace(/\/$/, '');
 const section = path.startsWith('draw/') ? 'draw' : path || 'album';
-document.body.dataset.page=section;
 const query = new URLSearchParams();
 let activeRoom = params.get('room') || '';
 for (const key of ['month', 'level', 'page']) {
@@ -178,7 +177,7 @@ function header(data) {
     const tab = section === 'stats' ? 'stats' : '';
     context.innerHTML = html`<div class="month">
       ${month > '2000-01' ? html`<a href="${url(tab,{month:previous,level})}" aria-label="上个月">${icon('prev')}</a>` : ''}
-      <label>${icon('calendar')}${month.slice(0,4)}年${Number(month.slice(5))}月
+      <label>${icon('calendar')}${month.slice(0,4)} 年 ${Number(month.slice(5))} 月
         <input type="month" aria-label="选择月份" min="2000-01" max="${today}" value="${month}">
       </label>
       ${month < today ? html`<a href="${url(tab,{month:following,level})}" aria-label="下个月">${icon('next')}</a>` : ''}
@@ -194,7 +193,7 @@ function header(data) {
     const fields = query.has('month') ? new URLSearchParams(query) : new URLSearchParams({month:data.day.slice(0,7)});
     if(!fields.has('room'))fields.set('room',activeRoom);
     const back = url('',fields);
-    context.innerHTML = html`<a class="back" href="${back}" aria-label="返回卡册">${icon('prev')}卡册</a>`.value;
+    context.innerHTML = html`<a class="back" href="${back}">${icon('prev')}返回卡册</a>`.value;
   }
 }
 
@@ -202,17 +201,17 @@ function progress(value, max, label='收集进度') {
   return html`<progress value="${value}" max="${max}" aria-label="${label}"></progress>`;
 }
 
-function hero({distinct, highest, size, companion}) {
-  const album=section==='album';
-  return html`<section class="grove collection-hero">
+function hero({total, distinct, highest, size, companion}) {
+  return html`<section class="grove">
     ${character(companion)}
     <div class="hero-content">
-      <div class="collection-count">
-        <div class="score"><b>已收集</b><strong>${distinct}</strong><span>/ ${size}</span></div>
-        ${progress(distinct,size)}
+      <h2>${icon('book')}${titles[section]}</h2>
+      <div class="score"><strong>${distinct}</strong><span>/ ${size}</span><b>本月收集</b></div>
+      ${progress(distinct,size)}
+      <div class="numbers">
+        <span>${icon('cards')}抽卡 <b>${total}</b> 次</span>
+        <span>${icon('star')}最高 <b>${highest ?? '—'}</b> 星</span>
       </div>
-      ${album?html`<button class="draw-now" data-open="pick">${icon("spark")}今日抽卡</button>`
-        :html`<div class="numbers"><span>${icon('star')}最高 <b>${highest ?? '—'}</b> 星</span></div>`}
     </div>
   </section>`;
 }
@@ -228,7 +227,9 @@ function distribution({counts,month,total,levels}) {
       stroke-dasharray="${ratio - (ratio === 100 ? 0 : Math.min(1.1,ratio/5))} 100" stroke-dashoffset="${-start}"/>` : '';
   });
   return html`<section class="sheet distribution">
-    <h2>稀有度分布</h2>
+    <h2>${icon('chart')}稀有度分布
+      ${section === 'album' ? html`<a href="${url('stats',{month})}" aria-label="查看统计">${icon('next')}</a>` : ''}
+    </h2>
     <div class="plot">
       <div class="ring">
         <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49"/>${arcs}</svg>
@@ -248,36 +249,35 @@ function album(data) {
   const {cards, month, level, levels, page, pages, matches} = data;
   const filters = ['', ...levels].map(key => html`
     <a class="${key}" href="${url('', {month,level:key})}" aria-current="${selected(key===level)}">
-      ${key || '全部'}</a>`);
+      ${key ? html`<i></i>` : icon('album')}${key || '全部'}</a>`);
   const toolbar = html`<div class="toolbar">
+    <h2>${icon('cards')}抽卡记录<small>${matches} 张</small></h2>
+    <button class="draw-now" data-open="pick">${icon("spark")}今日抽卡</button>
+    <form class="lookup">${icon('search')}
+      <input type="search" name="number" aria-label="按卡片编号查询" placeholder="查找卡片编号" maxlength="24" required>
+      <button aria-label="查找卡片">${icon('next')}</button>
+    </form>
     <div class="chips" aria-label="稀有度">${filters}</div>
-    <details class="card-search">
-      <summary aria-label="按编号找卡">${icon('search')}<span>查找卡片</span></summary>
-      <form class="lookup">
-        <input type="search" name="number" aria-label="按卡片编号查询" placeholder="输入卡片编号" maxlength="24" required>
-        <button aria-label="查找卡片">${icon('next')}</button>
-      </form>
-    </details>
   </div>`;
   const grid = html`<div class="grid">${cards.map(c => html`
-    <a class="ticket ${c.level}" title="${c.title || ''} ${serial(c)}" href="${url('draw/'+c.number, {month,level,page})}">
+    <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page})}">
       ${cardFace(c,'illustration')}
       <div class="caption">
-        <b>${c.title || serial(c)}</b>
-        <div>${!activeRoom ? html`<span class="card-source">${cardSource(c)}</span>` : html`<small>${c.title?serial(c):''}</small>`}
-          <small>${c.day.slice(5).replace('-', '/')}</small></div>
+        <div><b>${c.title || '未记录签题'}</b><small>${c.day.slice(5).replace('-', '/')}</small></div>
+        <span class="serial">${serial(c)}</span>
+        ${!activeRoom ? html`<span class="card-source"><span>${cardSource(c)}</span></span>` : ''}
       </div>
     </a>`)}</div>
     ${pages > 1 ? html`<footer>
       ${page>1 ? html`<a href="${url('',{month,level,page:page-1})}">${icon('prev')}上一页</a>` : ''}
-      ${page} / ${pages}<small>共 ${matches} 张</small>
+      ${page} / ${pages}
       ${page<pages ? html`<a href="${url('',{month,level,page:page+1})}">下一页${icon('next')}</a>` : ''}
     </footer>` : ''}`;
   const empty = html`<div class="sheet empty">${emptyPortrait}${level
     ? html`<h2>这个月还没有 ${level} 卡片</h2><a class="primary" href="${url('', {month})}">查看全部稀有度</a>`
-    : html`<h2>本月还没有抽卡记录</h2>`}
+    : html`<h2>这个月还没有抽卡记录</h2><p>选择档案抽取今天的卡片，或切换月份查看往期记录。</p>`}
     </div>`;
-  return html`${hero(data)}${toolbar}${cards.length ? grid : empty}`;
+  return html`<div class="overview">${hero(data)}${distribution(data)}</div>${toolbar}${cards.length ? grid : empty}`;
 }
 
 function stats(data) {
@@ -290,9 +290,9 @@ function stats(data) {
       <rect x="${i*20+3}" y="0" width="14" height="100" rx="7" fill="#ecf6eb"/>
       <rect x="${i*20+3}" y="${y}" width="14" height="${100-y}" rx="7" fill="url(#column)"/></g>`;
   });
-  return html`${hero(data)}<div class="overview stats">${distribution(data)}
+  return html`<div class="overview stats">${hero(data)}${distribution(data)}</div>
     <section class="sheet activity">
-      <h2>每日抽卡<small>${Object.keys(daily).length} 天</small></h2>
+      <h2>${icon('stats')}每日抽卡<small>共 ${Object.keys(daily).length} 天</small></h2>
       <div class="chart">
         <span>${peak}</span><span>0</span>
         <svg role="img" aria-label="按日统计抽卡次数" viewBox="0 0 ${days*20} 100" preserveAspectRatio="none">
@@ -301,7 +301,7 @@ function stats(data) {
         </svg>
       </div>
       <div class="axis">${columns.map((_,i)=>html`<span>${i%5===0 || i===days-1 && i%5>2 ? i+1 : ''}</span>`)}</div>
-    </section></div>`;
+    </section>`;
 }
 
 const scopeIcon=type=>type==='group'?'people':type==='c2c'?'person':'cards';
@@ -310,29 +310,52 @@ const knownNames=new Map();
 let naming=false;
 function groupLabel(c) {
   if(c.source!=='未知群聊' || !c.room)return c.source;
-  return knownNames.get(c.room) || html`<span data-group-name="${c.room}" role="status" aria-label="正在读取群名"></span>`;
+  return knownNames.get(c.room) || html`<span data-group-name="${c.room}" role="status" aria-busy="true" aria-label="正在读取群名"></span>`;
+}
+function pendingGroupRooms() {
+  const fields=[...document.querySelectorAll('[data-group-name][aria-busy=true]')];
+  return new Set(fields.filter(el=>!el.closest('dialog:not([open])')).map(el=>el.dataset.groupName));
+}
+async function lookupGroupNames(rooms) {
+  for(let attempt=0;attempt<2;attempt++){
+    const args=new URLSearchParams();
+    for(const room of rooms)args.append('room',room);
+    try {
+      return await apiFetch('api/group-names?'+args,{},async response=>{
+        if(response.status>=500)throw new Error('Group names temporarily unavailable');
+        return response.ok?(await response.json()).names:null;
+      });
+    } catch {
+      if(attempt)return null;
+      await new Promise(resolve=>setTimeout(resolve,450));
+      const pending=pendingGroupRooms();
+      rooms=rooms.filter(room=>pending.has(room));
+      if(!rooms.length)return null;
+    }
+  }
 }
 async function fillGroupNames() {
   if(naming)return;
   naming=true;
   try {
     while(true) {
-      const fields=[...document.querySelectorAll('[data-group-name]')].filter(el=>!el.closest('dialog:not([open])'));
-      const rooms=[...new Set(fields.map(el=>el.dataset.groupName))].slice(0,6);
+      const rooms=[...pendingGroupRooms()].slice(0,6);
       if(!rooms.length)return;
-      const args=new URLSearchParams();
-      for(const room of rooms)args.append('room',room);
-      try {
-        const names=await apiFetch('api/group-names?'+args,{},async r=>r.ok?(await r.json()).names:null);
-        for(const room of rooms) {
-          const value=names?.[room];
-          if(typeof value==='string' && value.trim())knownNames.set(room,value);
-        }
-      } catch { /* Optional metadata may be unavailable even when the profile is usable. */ }
-      // Match the opaque room again. The user may have switched while QQ was answering.
+      const names=await lookupGroupNames(rooms);
+      for(const room of rooms) {
+        const value=names?.[room];
+        if(typeof value==='string' && value.trim() && value.trim()!=='未知群聊')knownNames.set(room,value.trim());
+      }
+      // Keep failed fields addressable so a later dialog lookup also repairs the page.
       for(const el of document.querySelectorAll('[data-group-name]')){
         const room=el.dataset.groupName;
-        if(rooms.includes(room))el.replaceWith(knownNames.get(room) || '未知群聊');
+        if(!rooms.includes(room))continue;
+        if(knownNames.has(room))el.replaceWith(knownNames.get(room));
+        else {
+          el.removeAttribute('aria-label');
+          el.textContent='未知群聊';
+          el.setAttribute('aria-busy','false');
+        }
       }
       const search=switcher.querySelector('input');
       if(search?.value)search.oninput?.();
@@ -341,11 +364,10 @@ async function fillGroupNames() {
 }
 function cardSource(c) {
   const personal=c.scope==='c2c';
-  return html`<span aria-label="${personal?'个人':'群聊'}">${icon(scopeIcon(c.scope))}</span><bdi>${personal?c.bot:groupLabel(c)}</bdi>`;
+  return html`<span class="source-kind">${personal?'个人':'群聊'}</span><bdi>${personal?c.bot:groupLabel(c)}</bdi>`;
 }
 
 function draw(c) {
-  const [title,...tags]=(c.title || '').split('+');
   return html`<div class="detail ${c.level}">
     <section class="showcase">
       ${c.level==='UR'?html`<svg class="constellation" viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -362,19 +384,21 @@ function draw(c) {
       <button class="original">${icon('zoom')}查看原卡</button>
     </section>
     <section class="sheet summary">
-      <div class="grade-line">${stars(c)}<span class="serial">${serial(c)}</span></div>
-      ${c.title?html`<h2 class="title">${title}${tags.map(tag=>html`<span>${tag}</span>`)}</h2>`:''}
-      ${c.fortune ? html`<article>
-        <b>${c.fortune.sign}</b>
-        ${c.fortune.interpretation?html`<details><summary>签文解读${icon('down')}</summary><p>${c.fortune.interpretation}</p></details>`:''}
-      </article>`:html`<p>暂无签文</p>`}
+      <h2>${icon('album')}抽卡详情</h2>
+      <div class="title"><strong>${c.title || '未记录签题'}</strong> ${stars(c)}</div>
+      <span class="serial">${serial(c)}</span>
       <dl>
-        <dt>${icon(scopeIcon(c.scope))}来源</dt><dd>${c.scope==='c2c'?'个人':groupLabel(c)}</dd>
-        <dt>${icon('calendar')}北京时间</dt><dd>${c.time}</dd>
-        <dt>${icon('cards')}卡池</dt><dd>${c.day}<span class="cycle">第 ${c.cycle} 池</span></dd>
+        <dt>${icon('calendar')}抽卡时间</dt><dd>${c.time}（北京时间）</dd>
+        <dt>${icon('cards')}所属卡池</dt><dd>${c.day}<span class="cycle">第 ${c.cycle} 池</span></dd>
         <dt>${icon('leaf')}机器人</dt><dd>${c.bot}</dd>
+        <dt>${icon(scopeIcon(c.scope))}抽卡会话</dt><dd>${c.scope==='c2c'?'个人':cardSource(c)}</dd>
       </dl>
     </section>
+    <article class="sheet">
+      <h2>${icon('spark')}本次签文</h2>
+      ${c.fortune ? html`
+        <b>${c.fortune.sign}</b><p>${c.fortune.interpretation}</p>` : html`<p>这次抽卡没有可用的签文记录。</p>`}
+    </article>
     <dialog aria-label="原卡卡面">${art(c,true)}<button class="primary" data-open="close">关闭</button></dialog>
   </div>`;
 }
@@ -491,7 +515,7 @@ async function load() {
     return;
   }
   document.title = '丛雨丸' + (section==='album'?'卡册':titles[section]);
-  document.querySelector('#page-title').textContent=titles[section];
+  if(playPages.includes(section))document.querySelector('#page-title').textContent=titles[section];
   loadingPage();
   if(external) {
     try {
@@ -515,7 +539,6 @@ async function load() {
       if(activeRoom && !current)throw new PanelError('当前档案已失效，请重新选择。',403);
       if(current)rememberChoice(current);
       show(html`${chooser(current || null)}${content}`);
-      main.querySelector('.profile-picker').append(context);
       trackActivity(data.companion, Date.parse(data.serverTime)-Date.now());
       bindChoice(main,choices,choice=>{
         const next=new URLSearchParams(query);
@@ -526,12 +549,6 @@ async function load() {
       });
     } else show(content);
     document.querySelector('.original')?.addEventListener('click', () => openDialog(document.querySelector('.detail dialog')));
-    const search=main.querySelector('.card-search');
-    if(search) {
-      search.addEventListener('toggle',()=>{if(search.open)search.querySelector('input').focus();});
-      search.addEventListener('keydown',e=>{if(e.key==='Escape'){search.open=false;search.querySelector('summary').focus();}});
-      document.addEventListener('click',e=>{if(!search.contains(e.target))search.open=false;});
-    }
     document.querySelector('.lookup')?.addEventListener('submit', e => {
       e.preventDefault();
       const input = e.currentTarget.elements.number;
@@ -652,11 +669,13 @@ function profileMark(c) {
   return html`<span class="profile-mark">${chibi(pose)}<i>${icon('people')}</i></span>`;
 }
 function chooser(current=selectedChoice()) {
+  const hint=current?.profile===null?'尚未领养':'养成档案';
   return html`<section class="profile-picker">
-    <button class="current-profile" aria-haspopup="dialog" title="切换养成档案">
+    <button class="current-profile" aria-haspopup="dialog">
       ${profileMark(current)}
-      <span class="profile-copy"><b>${profileName(current)}</b></span>
-      <span class="change-profile" aria-label="切换档案">${icon('down')}</span>
+      <span class="profile-copy"><small>${hint}${current?.bot?html`<span class="bot-name">${icon('leaf')}${current.bot}</span>`:''}</small>
+        <b>${profileName(current)}</b></span>
+      <span class="change-profile">切换档案${icon('down')}</span>
     </button>
     ${playPages.includes(section)?html`<button class="refresh" aria-label="刷新档案" data-open="refresh">${icon('refresh')}</button>`:''}
   </section>`;
@@ -672,14 +691,14 @@ function profileGroups(choices) {
   }
   return [...groups.values()];
 }
-function profileRow(choices,indices,current,showBot) {
+function profileRow(choices,indices,current) {
   const active=indices.find(i=>choices[i].room===current);
   const selected=active!==undefined;
   const index=selected?active:indices[0];
   const c=choices[index];
   const shared=indices.length>1;
   const subtitle=html`<small>${c.level!=null?html`<span class="level">Lv. ${c.level}</span>`:''}
-    ${showBot?html`<bdi>${c.bot}</bdi>`:''}${shared?html`<span class="linked-count" aria-label="${indices.length} 个关联会话">${icon('link')}${indices.length}</span>`:''}</small>`;
+    <bdi>${c.bot}</bdi>${shared?html`<span class="linked-count" aria-label="${indices.length} 个关联会话">${icon('link')}${indices.length}</span>`:''}</small>`;
   const body=html`${profileMark(c)}
     <span class="profile-copy"><b>${profileName(c)}</b>${subtitle}</span>
     ${c.favor!=null?html`<span class="profile-favor" aria-label="好感度 ${c.favor}">${icon('heart')}${BigInt(c.favor).toLocaleString('zh-CN')}</span>`
@@ -694,13 +713,14 @@ function profileRow(choices,indices,current,showBot) {
 }
 function chooseProfile(choices,current,onChange,records) {
   const groups=profileGroups(choices);
-  const showBot=new Set(choices.map(c=>c.bot)).size>1;
   switcher.innerHTML=html`<div class="viewer-banner">
-    ${myFace()}<div><bdi>${viewer.nickname}</bdi><h2 id="switcher-title">养成档案</h2></div>
-    <button aria-label="关闭档案选择">${icon('close')}</button></div>
+    ${myFace()}<div><strong><bdi>${viewer.nickname}</bdi></strong></div>
+    ${icon('petals')}<button aria-label="关闭档案选择">${icon('close')}</button></div>
+    <div class="picker-heading"><h2 id="switcher-title">养成档案</h2>
+      <small class="sort-hint">${icon('descending')}好感度从高到低</small></div>
     ${choices.length>5?html`<label class="profile-search">${icon('search')}<input type="search" placeholder="查找档案或机器人" aria-label="查找档案或机器人"></label>`:''}
     ${records?html`<button class="all-records" data-all aria-pressed="${!current}">${icon('cards')}全部抽卡记录${!current?icon('check'):''}</button>`:''}
-    <div class="profile-list">${groups.map(indices=>profileRow(choices,indices,current,showBot))}</div>
+    <div class="profile-list">${groups.map(indices=>profileRow(choices,indices,current))}</div>
     <p hidden>没有匹配的档案</p>`.value;
   switcher.onclick=e=>{
     const button=e.target.closest('button');
@@ -741,24 +761,22 @@ function bindChoice(container,choices=game.choices,onChange=c=>loadPlay(c)) {
 }
 function meters(p) {
   return html`<section class="meters">${['health','satiety','vitality'].map(k=>
-    html`<div class="${k}" data-low="${p[k]<30}"><span>${icon(metrics[k][1])}${metrics[k][0]}</span><strong>${p[k]}</strong>
+    html`<div class="${k}"><span>${icon(metrics[k][1])}${metrics[k][0]}</span><strong>${p[k]}</strong>
       ${progress(p[k], k==='satiety'?200:100, metrics[k][0])}</div>`)}</section>`;
 }
 function presence(p) {
   if(p.status!=='active')return html`<div class="presence">${icon('moon')}${p.status==='dead'?'等待复活':'已停用'}</div>`;
   const care = {sick:['heart','身体不适'], hungry:['food','肚子饿了'], tired:['energy','有点累了']}[condition(p)];
   if(care)return html`<div class="presence care">${icon(care[0])}${care[1]}</div>`;
-  if(p.until && p.action)return html`<div class="presence">${icon('clock')}${p.action}<time aria-label="剩余时间"></time></div>`;
   return html`<div class="presence"><i></i>${p.action || '空闲中'}</div>`;
 }
 function dashboard(p) {
-  const favor=BigInt(p.favor).toLocaleString('zh-CN');
   return html`<div class="dashboard">
     <section class="grove companion">${character(p)}
       <div class="hero-content">
         ${presence(p)}
         <h2>丛雨 <small>Lv. ${p.level}</small></h2>
-        <div class="affection${favor.length>5?' long':''}">${icon('heart')}<b>${favor}</b>好感度</div>
+        <div class="affection">${icon('heart')}好感度 <b>${p.favor}</b></div>
         ${p.status==='active'?html`<div class="greetings">${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}</div>`:''}
       </div>
     </section>
@@ -774,9 +792,9 @@ function needProfile() {
   const dead = game.state?.status==='dead';
   return html`<section class="sheet empty welcome">${chibi(dead?'night':'start')}
     <h2>${dead?'丛雨需要恢复':game.state?'档案已停用':'还没有领养丛雨'}</h2>
-    ${dead?html`<p>载入后恢复 ${game.state.checkpoint} 好感度，保留金币。</p>
+    ${dead?html`<p>载入存档可恢复到 ${game.state.checkpoint} 好感度。金币会保留。</p>
       <div class="choices">${trigger('checkpoint','载入存档','book')}${game.state.level===1?trigger('readopt','重新领养','refresh'):''}${trigger('revive','广告复活','heart')}</div>`
-    :!game.state?html`
+    :!game.state?html`<p>在「${chosen()}」领养丛雨，开始互动、打工和约会。</p>
       <div class="choices">${trigger('start','开始养成','heart')}${game.manager?trigger('bind','使用绑定码','link'):''}${trigger('draw','今日抽卡','cards')}</div>`:''}
     </section>`;
 }
@@ -813,20 +831,18 @@ function chibi(name, extra='') {
 function taskList() {
   const p=game.state;
   return html`<div class="section-title"><h2>日常安排</h2>${buttonGroup(tabs, group)}</div>
-    ${p.until && condition(p)?html`<div class="cooldown">${icon('clock')}${p.action} <time aria-label="剩余时间"></time></div>`:''}
+    ${p.until?html`<div class="cooldown">${icon('clock')}${p.action} <time></time></div>`:''}
     <div class="tasks">${taskButtons()}</div>`;
 }
 function taskButtons(){
   const p=game.state;
   return game.actions.filter(a=>a.kind===group).map(a => {
       const lock = a.kind==='date' && p.level<4 ? 'Lv. 4 解锁' :
-        a.required && Number(p.favor)<a.required ? '好感度 '+a.required+' 解锁' : '';
-      // The confirmation dialog lists all costs and benefits.
-      const reward = a.kind==='work' && a.coin ? {coin:a.coin} : {min:a.min,max:a.max};
+        a.required && Number(p.favor)<a.required ? '需要 '+a.required+' 好感度' : '';
       return html`<button data-open="action" data-name="${a.name}" class="task" ${lock?'disabled':''}>
         ${chibi(a.name)}
-        <div class="task-copy"><b>${a.name}</b><small>${icon('clock')}${a.minutes} 分钟</small>
-        ${lock?html`<small>${lock}</small>`:effects(reward)}</div>${icon('next')}</button>`;
+        <div><b>${a.name}</b><small>${icon('clock')}${a.minutes} 分钟</small>
+        ${lock?html`<small>${lock}</small>`:effects(a)}</div>${icon('next')}</button>`;
     });
 }
 const categories = {全部:['全部','shop'],食物:['食物','food'],零食:['零食','star'],药品:['药品','profile'],礼物:['礼物','gift']};
@@ -840,34 +856,30 @@ function shop() {
   const p=game.state;
   return p?.status!=='active' ? needProfile() : html`
     <div class="market">
-      <section class="balance">${chibi('start')}<div><small>可用金币</small><h2>${cost(p.coin)}</h2></div>
-        ${trigger('reward','获取激励','spark')}</section>
-      <section class="lucky">${chibi('lottery')}<h2>幸运抽奖</h2>
-        <button data-open="odds">概率${icon('info')}</button>
-        ${trigger('lottery',game.price+' 金币抽一次','gift')}</section>
+      <section><div><small>可用金币</small><h2>${cost(p.coin)}</h2>${trigger('reward','获取激励','spark')}</div>
+        ${chibi('start')}</section>
+      <section><div><h2>幸运抽奖</h2><button data-open="odds">查看概率 ${icon('next')}</button>
+        ${trigger('lottery',game.price+' 金币抽一次','gift')}</div>${chibi('lottery')}</section>
     </div>
     <div class="section-title"><h2>今日商品</h2>${buttonGroup(categories, category)}</div>
     <div class="goods">${itemButtons()}</div>`;
 }
 function itemButtons(){
   return game.goods.filter(i=>category==='全部'||category===i.category).map(i=>
-      html`<button class="item" data-open="buy" data-name="${i.name}" aria-label="${i.name}，${i.price} 金币，${benefit(i)}">
-        ${itemArt(i)}<b>${i.name}</b>${cost(i.price)}</button>`);
+      html`<button class="item" data-open="buy" data-name="${i.name}">${itemArt(i)}
+        <b>${i.name}</b><small>${benefit(i)}</small><div>${cost(i.price)}<i>＋</i></div></button>`);
 }
 function more() {
   const p=game.state;
-  const manage=game.manager&&p;
   return html`
     <div class="extras">
-      <section class="voices">
-        <h2>随机丛雨</h2>
-        <div>${trigger('voice','丛雨语录','music')}${trigger('picture','表情包','album')}</div>
-        ${chibi('玩耍')}</section>
-      <section class="daily-tools"><h2>每日陪伴</h2>${p?.status==='active'?html`${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}`:''}
+      <section class="voices"><h2>随机丛雨</h2>
+        ${chibi('玩耍')}
+        <div>${trigger('picture','表情包','album')}${trigger('voice','丛雨语录','music')}</div></section>
+      <section><h2>每日陪伴</h2>${p?.status==='active'?html`${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}`:''}
         ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','trophy'):''}</section>
-      <section class="profile-tools${manage?'':' help-only'}">
-        ${manage?html`
-          <h2>档案管理</h2>
+      <section><h2>养成管理</h2>
+        ${!game.manager?html`<p>群主和管理员可以管理该群的档案。</p>`:p?html`
           ${trigger('code','获取绑定码','link')}${trigger('bind','使用绑定码','link')}
           ${trigger('phone','绑定手机号','profile')}
           <button data-open="recall">${icon('clock')}自动撤回<span class="setting-state" data-enabled="${p.autoDelete}">${p.autoDelete?'已开启':'已关闭'}</span></button>
@@ -888,17 +900,17 @@ function trackActivity(p,clockOffset) {
   clearTimeout(ticker);
   if(p?.status!=='active' || !p.until)return;
   const end = Date.parse(p.until)-(clockOffset || 0);
-  const time = main.querySelector('.presence time,.cooldown time');
+  const time = main.querySelector('.cooldown time');
   function tick() {
     const left=end-Date.now();
     if(left>0){
       const seconds=Math.ceil(left/1000);
-      if(time)time.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      if(time)time.textContent='剩余 '+Math.floor(seconds/60)+' 分 '+seconds%60+' 秒';
       ticker=setTimeout(tick,time?Math.min(1000,left):left);
       return;
     }
     p.action=p.activity=p.until=null;
-    time?.closest('.cooldown')?.remove();
+    if(time)time.textContent='已结束，可以安排新活动';
     const badge=main.querySelector('.presence');
     if(badge)badge.outerHTML=presence(p).value;
     const img=main.querySelector('.character');
@@ -993,7 +1005,7 @@ async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
     showViewer(next.viewer);
     offset=Date.parse(game.serverTime)-Date.now();
     if(picking) {
-      modal('今日抽卡',html`${chooser()}${drawNote()}${command('draw','抽取今日卡片')}`);
+      modal('今日抽卡',html`${chooser()}<p>每个会话每天可抽一次，今天抽过会直接打开对应卡片。</p>${command('draw','抽取今日卡片')}`);
       bindChoice(popup);
     } else {
       setRoom(current.room);
@@ -1025,36 +1037,19 @@ const confirmActions = {
   checkpoint:['载入存档','好感度恢复到最近的存档点，保留金币和抽卡记录。'],
   readopt:['重新领养','好感度将清零，金币保留。此操作无法撤销。'],
   unbind:['解除绑定','此会话将无法再访问这份档案。建议先获取绑定码。'],
-  code:['获取绑定码','绑定码仅供本人在同一机器人下共享档案，切勿转发。']
+  code:['获取绑定码','绑定码仅供本人在同一机器人下共享档案，切勿转发。'],
+  draw:['今日抽卡','每个会话每天可抽一次，已抽过会打开今天的记录。']
 };
-function drawNote(){
-  return html`<div class="draw-note">${icon('cards')}<div><b>每个会话每天 1 抽</b><small>已抽过会直接打开今日卡片</small></div></div>`;
-}
-function intent(sticker,focus,note){
-  return html`<div class="intent">${sticker}<div><strong>${focus}</strong><small>${note}</small></div></div>`;
-}
-function payment(price) {
-  const balance=BigInt(game.state.coin);
-  const after=balance-BigInt(price);
-  return html`<div class="payment">
-    <span>可用金币${cost(balance)}</span>${icon('arrow')}
-    <span class="${after<0?'shortfall':''}">${after<0?'还差':'支付后'}${cost(after<0?-after:after)}</span>
-  </div>`;
-}
 function confirmDialog(op, title, content, value='', label='确认') {
   modal(title,html`${targetLabel()}${content}${command(op,label,value)}`);
 }
 function poolView(data) {
-  return html`${targetLabel()}<div class="pool-count"><b>今日第 ${data.cycle} 池</b><span>剩余 <strong>${data.left}</strong> / ${data.size} 张</span></div>
-    ${progress(data.left,data.size,'卡池剩余')}
-    <div class="pool-stats">
-      <span>会话累计<b>${data.total} 张</b></span><span>其中 UR<b>${data.rare} 张</b></span><span>我连续抽卡<b>${data.streak} 天</b></span>
-    </div>
-    ${drawNote()}${command('draw','抽取今日卡片')}
+  return html`<div class="pool-count"><b>今日第 ${data.cycle} 池</b><span>剩余 ${data.left} / ${data.size} 张</span></div>
+    ${progress(data.left,data.size,'卡池剩余')}<p>本会话累计 ${data.total} 张，含 ${data.rare} 张 UR。你已连续抽卡 ${data.streak} 天。</p>
     <div class="pool">${data.cards.map(c=>{
       const body=html`${cardFace(c,'mini')}<b>${c.title || '未记录签题'}</b><small class="${c.level}">${c.level}${icon('star')}${c.stars}</small>`;
       return c.number?html`<a href="${url('draw/'+c.number)}">${body}</a>`:html`<div>${body}</div>`;
-    })}</div>`;
+    })}</div>${command('draw','今日抽卡')}`;
 }
 async function openInfo(op) {
   const title = {ranking:'贡献榜',pool:'当前卡池',reward:'金币激励',revive:'广告复活'}[op];
@@ -1071,10 +1066,9 @@ async function openInfo(op) {
   if (version!==dialogVersion||!popup.hasAttribute('open')) return;
   if(ad) {
     const text=op==='reward'?'/激励':'/广告复活';
-    modal(title,html`${targetLabel()}<div class="rank">今日剩余激励<b>${data.remaining} 次</b></div>
-      <p>${data.pending?'已有待观看的激励，请到机器人私聊查看。':!data.remaining?'今日次数已用完，明天再来吧。':
-      html`在「${chosen()}」发送指令，再到 QQ 机器人私聊观看广告。平台确认后发放奖励。`}</p>
-      ${data.pending||!data.remaining?'':html`<button class="copy primary" data-copy="${text}">复制指令 ${text}</button>`}
+    modal(title,html`<strong>今天还可发送 ${data.remaining} 次激励</strong><p>${data.pending?'已有待观看的激励，请到机器人私聊查看。':!data.remaining?'今日次数已用完，明天再来吧。':
+      html`在「${chosen()}」发出指令，再到 QQ 机器人私聊观看广告，奖励在平台确认后到账。`}</p>
+      ${data.pending||!data.remaining?'':html`<button class="copy" data-copy="${text}">复制指令 ${text}</button>`}
       ${trigger('refresh','刷新档案','refresh')}`);
   } else if(op==='pool') modal(title,poolView(data));
   else showRanking(data);
@@ -1129,29 +1123,28 @@ async function openAction(op,name) {
   if(op==='pick') return loadPlay();
   if(['ranking','pool','reward','revive'].includes(op)) return openInfo(op);
   if(op==='picture') return submit(op);
-  if(op==='help') return modal('养成说明',html`
-    <details open><summary>互动与打工</summary><p>互动增加好感度，打工赚金币。元气越低，活动耗时越长。好感度超过 2000 后可约会。</p></details>
-    <details><summary>日常照料</summary><p>饱腹会随时间下降，过低会损失健康。商店可以喂食、用药和送礼，每天也能道早安、晚安。</p></details>
-    <details><summary>切换档案与抽卡</summary><p>在页面顶部选择档案，互动和消费都归入该档案。通过绑定码共享的档案只显示一次，展开可选关联会话。抽卡按会话分别记录。</p></details>`);
+  if(op==='help') return modal('养成说明',html`<p>在页面顶部切换养成档案。互动、金币和购买都使用选中的档案。通过绑定码共享的档案只显示一次，展开后可选择关联会话，抽卡仍按会话分别记录。</p>
+    <p>通过互动增加好感度，打工获取金币。元气越低，行动耗时越长。好感度超过 2000 后可约会。</p>
+    <p>饱腹会随时间下降，过低会损失健康。可到商店喂食、用药、送礼，或每天向丛雨道早晚安。</p>`);
   if(op==='voice'||op==='phone'||op==='bind') {
     const [title,label,description]={
       voice:['丛雨语录','搜索台词','输入中文或日文关键词，留空随机播放。'],
       phone:['绑定手机号','手机号','仅保存手机号摘要。若该号码已绑定其他档案，将改绑到当前档案。'],
       bind:['使用绑定码','一次性绑定码','当前会话将切换到绑定码对应的档案，原有绑定会被替换。']
     }[op];
-    return modal(title,html`${targetLabel()}<p class="${op==='voice'?'':'caution'}">${description}</p>
+    return modal(title,html`${targetLabel()}<p>${description}</p>
       <form class="entry" data-entry="${op}" autocomplete="off">
         <input type="${op==='phone'?'tel':'text'}" aria-label="${label}" placeholder="${label}" maxlength="96" ${op==='voice'?'':'required'}>
         <button class="primary">${op==='voice'?'查找':'确认绑定'}</button></form>`);
   }
   if(op==='recall'){
     const auto=game.state.autoDelete;
-    return confirmDialog(op,(auto?'关闭':'开启')+'自动撤回',html`<p>开启后，QQ 养成消息将在 8 秒后自动撤回。</p>`,auto?'off':'on',auto?'确认关闭':'确认开启');
+    return confirmDialog(op,(auto?'关闭':'开启')+'自动撤回',html`<p>开启后，QQ 养成消息将在 8 秒后自动撤回。</p>`,auto?'off':'on');
   }
   if(op==='action'){
     const a=game.actions.find(x=>x.name===name);
-    return confirmDialog(op,html`${icon(tabs[a.kind][1])}${name}`,html`
-      ${intent(chibi(name),html`${icon('clock')}预计 ${a.minutes} 分钟`,'期间无法安排其他活动')}
+    return confirmDialog(op,html`${icon(tabs[a.kind][1])}${name}`,html`${chibi(name)}
+      <p>预计耗时 ${a.minutes} 分钟，期间无法安排其他活动。</p>
       ${effects(a,true)}`,name,'开始'+tabs[a.kind][0]);
   }
   if(op==='morning'||op==='night'){
@@ -1167,25 +1160,13 @@ async function openAction(op,name) {
   if(op==='buy'){
     const item=game.goods.find(i=>i.name===name);
     const verb=item.category==='食物'||item.category==='零食'?'喂食':'购买';
-    return confirmDialog(op,name,html`
-      ${intent(chibi(item.name) || chibi(item.category),benefit(item),'购买后立即使用')}
-      ${payment(item.price)}`,name,html`确认${verb}${cost(item.price)} 金币`);
+    return confirmDialog(op,name,html`${chibi(item.name) || chibi(item.category)}<p>${benefit(item)}，购买后立即使用。</p>
+      <div class="rank">当前余额${cost(game.state.coin)}</div>`,name,html`${verb}${cost(item.price)}`);
   }
-  if(op==='odds'){
-    const chances=new Map();
-    for(const {chance,name} of game.prizes){
-      if(!chances.has(chance))chances.set(chance,[]);
-      chances.get(chance).push(name);
-    }
-    return modal('奖品概率',html`${Array.from(chances,([chance,names])=>html`
-      <div class="rank odds"><span>${names.map(name=>html`<span>${name}</span>`)}</span><b>${names.length>1?'每件 ':''}${chance}</b></div>`)}`);
-  }
-  if(op==='lottery')return confirmDialog(op,'幸运抽奖',html`
-    ${intent(chibi(op),'随机抽 1 件','食物或礼物，立即使用')}
-    ${payment(game.price)}`,'',html`抽一次${cost(game.price)} 金币`);
-  if(op==='draw')return confirmDialog(op,'今日抽卡',drawNote(),'','抽取今日卡片');
+  if(op==='odds') return modal('奖品概率',html`${game.prizes.map(i=>html`<div class="rank">${i.name}<b>${i.chance}</b></div>`)}`);
+  if(op==='lottery')return confirmDialog(op,'幸运抽奖',html`${chibi(op)}<p>每次获得一件商品并立即使用，可能抽到食物或礼物。</p>`,'','花费 '+game.price+' 金币');
   const [title,description]=confirmActions[op];
-  confirmDialog(op,title,html`${chibi(op)}<p class="${['readopt','unbind','code'].includes(op)?'caution':''}">${description}</p>`,'',title);
+  confirmDialog(op,title,html`${chibi(op)}<p>${description}</p>`,'',title);
 }
 async function submit(op,value='') {
   if(busy) return;
