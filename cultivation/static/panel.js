@@ -12,6 +12,13 @@ const notices = {
   network: '无法确认网络地址，请检查网络后重试。',
 };
 const main = document.querySelector('main');
+// Motion is optional. A stale WebView cache or a partial static upload must
+// never prevent signing in, reading profiles or submitting an action.
+let motion;
+import('./motion.js?v=20261231-3').then(module=>{
+  motion=module;
+  if(main.getAttribute('aria-busy')==='false')motion.view(main);
+}).catch(()=>{});
 const nav = document.querySelector('nav');
 const exit = document.querySelector('header form');
 const params = new URLSearchParams(location.search);
@@ -133,10 +140,17 @@ function showViewer(data) {
 
 function navigation(month) {
   document.querySelector('.brand').href=url('');
+  if(nav.childElementCount){
+    for(const link of nav.children){
+      const key=link.dataset.page;
+      link.href=url(key==='album'?'':key,month && ['album','stats'].includes(key)?{month}:{});
+    }
+    return;
+  }
   nav.innerHTML = ['profile','shop','album','stats','more'].map(key => {
     const active = key === section || (key === 'album' && section === 'draw');
     const href = url(key === 'album' ? '' : key, month && ['album','stats'].includes(key) ? {month} : {});
-    return html`<a href="${href}" aria-current="${selected(active)}" aria-label="${titles[key]}">
+    return html`<a data-page="${key}" href="${href}" aria-current="${selected(active)}" aria-label="${titles[key]}">
       <i>${icon(key)}</i><span>${({album:"卡册",stats:"统计"})[key] || titles[key]}</span></a>`.value;
   }).join('');
 }
@@ -309,10 +323,11 @@ function draw(c) {
   </div>`;
 }
 
-function show(markup) {
+function show(markup,previous) {
   main.innerHTML = markup.value;
   loadArt(main);
   main.setAttribute('aria-busy', 'false');
+  motion?.view(main,previous);
 }
 function notice(message, label, target) {
   if(!viewer)account.hidden=true;
@@ -491,6 +506,7 @@ const popup = document.querySelector('#popup');
 const switcher = document.querySelector('#switcher');
 function loadingPage() {
   clearTimeout(ticker);
+  motion?.reset();
   main.setAttribute('aria-busy','true');
   main.innerHTML=html`<div class="loading ${section}" role="status" aria-label="正在加载">
     ${section==='draw'?'':html`<div class="loading-scope"></div>`}
@@ -509,6 +525,7 @@ function forgetChoice() {
 }
 function openDialog(dialog) {
   if(dialog.hasAttribute('open'))return;
+  motion?.anchor(dialog);
   if(dialog.showModal)dialog.showModal();
   else dialog.setAttribute('open','');
 }
@@ -532,7 +549,20 @@ let game, group = 'interact', category = location.hash==='#feed'?'食物':'全�
 let cursor = '', dialogVersion = 0;
 function buttonGroup(options, active) {
   return html`<div class="segments">${Object.entries(options).map(([key,[label,symbol]]) =>
-    html`<button data-tab="${key}" aria-pressed="${key===active}">${icon(key===active?'check':symbol)}${label}</button>`)}</div>`;
+    html`<button data-tab="${key}" aria-pressed="${key===active}"><i aria-hidden="true"></i>${icon(key===active?'check':symbol)}${label}</button>`)}</div>`;
+}
+function selectTab(button) {
+  const current=button.parentElement.querySelector('[aria-pressed=true]');
+  const start=current.querySelector('i').getBoundingClientRect();
+  current.setAttribute('aria-pressed','false');
+  button.setAttribute('aria-pressed','true');
+  if(button.dataset.tab){
+    const options=section==='shop'?categories:tabs;
+    current.querySelector('use').setAttribute('href','#'+options[current.dataset.tab][1]);
+    button.querySelector('use').setAttribute('href','#check');
+  }
+  motion?.slide(start,button.querySelector('i'));
+  return button.compareDocumentPosition(current)&Node.DOCUMENT_POSITION_PRECEDING ? 1 : -1;
 }
 function selectedChoice(){
   return game.choices.find(c=>c.key===game.key);
@@ -638,6 +668,7 @@ function chooseProfile(choices,current,onChange,records) {
   };
   openDialog(switcher);
   switcher.scrollTop=0;
+  motion?.reveal(switcher.querySelectorAll('.profile-list > *'));
 }
 function bindChoice(container,choices=game.choices,onChange=c=>loadPlay(c)) {
   const current=container===popup?selectedChoice().room:activeRoom;
@@ -719,14 +750,18 @@ function taskList() {
   const p=game.state;
   return html`<div class="section-title"><h2>日常安排</h2>${buttonGroup(tabs, group)}</div>
     ${p.until?html`<div class="cooldown">${icon('clock')}${p.action} <time></time></div>`:''}
-    <div class="tasks">${game.actions.filter(a=>a.kind===group).map(a => {
+    <div class="tasks">${taskButtons()}</div>`;
+}
+function taskButtons(){
+  const p=game.state;
+  return game.actions.filter(a=>a.kind===group).map(a => {
       const lock = a.kind==='date' && p.level<4 ? 'Lv. 4 解锁' :
         a.required && Number(p.favor)<a.required ? '需要 '+a.required+' 好感度' : '';
       return html`<button data-open="action" data-name="${a.name}" class="task" ${lock?'disabled':''}>
         ${chibi(a.name)}
         <div><b>${a.name}</b><small>${icon('clock')}${a.minutes} 分钟</small>
         ${lock?html`<small>${lock}</small>`:effects(a)}</div>${icon('next')}</button>`;
-    })}</div>`;
+    });
 }
 const categories = {全部:['全部','shop'],食物:['食物','food'],零食:['零食','star'],药品:['药品','profile'],礼物:['礼物','gift']};
 function benefit(i) {
@@ -745,9 +780,12 @@ function shop() {
         ${trigger('lottery',game.price+' 金币抽一次','gift')}</div>${chibi('lottery')}</section>
     </div>
     <div class="section-title"><h2>今日商品</h2>${buttonGroup(categories, category)}</div>
-    <div class="goods">${game.goods.filter(i=>category==='全部'||category===i.category).map(i=>
+    <div class="goods">${itemButtons()}</div>`;
+}
+function itemButtons(){
+  return game.goods.filter(i=>category==='全部'||category===i.category).map(i=>
       html`<button class="item" data-open="buy" data-name="${i.name}">${itemArt(i)}
-        <b>${i.name}</b><small>${benefit(i)}</small><div>${cost(i.price)}<i>＋</i></div></button>`)}</div>`;
+        <b>${i.name}</b><small>${benefit(i)}</small><div>${cost(i.price)}<i>＋</i></div></button>`);
 }
 function more() {
   const p=game.state;
@@ -767,11 +805,11 @@ function more() {
         ${trigger('help','养成说明','info')}</section>
     </div>${p?.status!=='active'?needProfile():''}`;
 }
-function renderPlay() {
+function renderPlay(previous) {
   const p=game.state;
   const content=section==='profile' ? html`${p?dashboard(p):''}
     ${p?.status==='active'?taskList():needProfile()}` : section==='shop'?shop():more();
-  show(html`${chooser()}${content}`);
+  show(html`${chooser()}${content}`,previous);
   bindChoice(main);
   if(section==='profile')trackActivity(p,offset);
 }
@@ -795,6 +833,7 @@ function trackActivity(p,clockOffset) {
     if(badge)badge.outerHTML=presence(p).value;
     const img=main.querySelector('.character');
     if(img && img.src!==standee(p))img.outerHTML=character(p).value;
+    motion?.reveal(main.querySelectorAll('.presence,.cooldown'));
   }
   tick();
 }
@@ -802,10 +841,13 @@ function trackActivity(p,clockOffset) {
 
 function modal(title, content) {
   dialogVersion++;
+  const height=popup.open?popup.offsetHeight:0;
   popup.innerHTML = html`<div class="modal-title"><h2 id="popup-title">${title}</h2>
     <button data-open="close" aria-label="关闭弹窗">${icon('close')}</button></div>${content}`.value;
   loadArt(popup);
   openDialog(popup);
+  popup.scrollTop=0;
+  motion?.dialogContent(popup,height);
 }
 function loadingModal(title) {
   modal(title,html`<div class="loading" role="status" aria-label="正在加载"><div></div></div>`);
@@ -871,6 +913,7 @@ async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
     if(!current?.key || !current.room || !next.revision || next.state===undefined ||
        (room && current.room!==room) ||
        (choice && current.key!==choice.key))throw new PanelError('档案已变更，请重新选择。',403);
+    const previous=refreshing && game?.key===next.key ? game.state : null;
     game=next;
     // Older profile responses already include the action catalog.
     if(game.state?.action && !game.state.activity){
@@ -884,7 +927,7 @@ async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
     } else {
       setRoom(current.room);
       rememberChoice(current);
-      renderPlay();
+      renderPlay(previous);
     }
     if(reselect)chooseProfile(next.choices,current.room,c=>loadPlay(c),false);
   } catch(err) {
@@ -953,7 +996,7 @@ function showRanking(data) {
   const initial=data.favor.length || !data.coins.length?'favor':'coins';
   modal(html`${icon('trophy')}贡献榜`,html`${targetLabel()}
     <div class="rank-tabs" role="group" aria-label="贡献类型">${keys.map(key=>html`
-      <button data-board="${key}" aria-pressed="${initial===key}">${icon(boards[key][1])}${boards[key][0]}</button>`)}</div>
+      <button data-board="${key}" aria-pressed="${initial===key}"><i aria-hidden="true"></i>${icon(boards[key][1])}${boards[key][0]}</button>`)}</div>
     ${keys.map(key=>html`<section class="leaderboard ${key}" aria-label="${boards[key][0]}贡献" ${initial===key?'':'hidden'}>
       ${data[key].length?data[key].map((r,i)=>html`<div class="contributor ${r.self?'mine':''}">
         <span class="place">${i+1}</span>${face(r.name,null,Boolean(r.avatar))}
@@ -963,8 +1006,11 @@ function showRanking(data) {
     </section>`)}`);
   const tabs=popup.querySelectorAll('[data-board]');
   for(const button of tabs)button.onclick=()=>{
-    for(const tab of tabs)tab.setAttribute('aria-pressed',String(button===tab));
+    if(button.getAttribute('aria-pressed')==='true')return;
+    const height=popup.offsetHeight;
+    const direction=selectTab(button);
     for(const board of popup.querySelectorAll('.leaderboard'))board.hidden=!board.classList.contains(button.dataset.board);
+    motion?.dialogContent(popup,height,direction);
   };
   const rows=keys.flatMap(key=>data[key]);
   if(rows.some(r=>r.avatar))loadRankPortraits(rows,dialogVersion);
@@ -1063,7 +1109,13 @@ async function submit(op,value='') {
   } finally {busy=false;}
 }
 popup.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
-popup.addEventListener('close',()=>{if(!popup.hasAttribute('open')){popup.innerHTML='';dialogVersion++;}});
+popup.addEventListener('close',()=>{
+  if(popup.hasAttribute('open'))return;
+  const closed=++dialogVersion;
+  popup.querySelector('audio')?.pause();
+  const clear=()=>{if(closed===dialogVersion)popup.innerHTML='';};
+  if(motion)motion.afterClose(popup,clear);else clear();
+});
 popup.addEventListener('submit',e=>{
   e.preventDefault();
   submit(e.target.dataset.entry,e.target.querySelector('input').value.trim());
@@ -1079,9 +1131,14 @@ document.addEventListener('click',async e=>{
       setTimeout(()=>{b.textContent=copy;},1500);
     } else if(tab){
       if(tab==='feed') return location.assign(url('shop')+'#feed');
-      if(section==='shop')category=tab;else group=tab;
-      renderPlay();
-      main.querySelector('[data-tab][aria-pressed=true]').focus({preventScroll:true});
+      if(b.getAttribute('aria-pressed')==='true')return;
+      const direction=selectTab(b);
+      const shopTab=section==='shop';
+      if(shopTab)category=tab;else group=tab;
+      const list=main.querySelector(shopTab?'.goods':'.tasks');
+      list.innerHTML=escape(shopTab?itemButtons():taskButtons());
+      motion?.list(list,direction);
+      b.focus({preventScroll:true});
     } else if(open)await openAction(open,name);
     else if(op)await submit(op,value);
   } catch(err){

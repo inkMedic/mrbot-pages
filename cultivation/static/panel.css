@@ -534,7 +534,6 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
   .section-title h2{font-size:17px}
   .dashboard+.section-title .segments button{padding:10px 7px;font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* One profile selector across play, collection, and the draw dialog. */
 .profile-picker,.current-profile,.change-profile,.profile-row,.profile-favor,.profile-search,.all-records{

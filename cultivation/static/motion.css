@@ -1,0 +1,160 @@
+/* The active surface moves independently of the button text and hit areas. */
+:is(.segments,.rank-tabs) button{position:relative;isolation:isolate}
+:is(.segments,.rank-tabs) button>i{display:none;position:absolute;inset:0;border-radius:inherit;z-index:-1;transform-origin:left center;pointer-events:none}
+:is(.segments,.rank-tabs) button[aria-pressed=true]>i{display:block}
+.segments button[aria-pressed=true],.rank-tabs button[aria-pressed=true]{background:transparent;box-shadow:none}
+.segments button[aria-pressed=true]>i{background:var(--accent)}
+.rank-tabs button[aria-pressed=true]>i{background:white;box-shadow:0 1px 5px #26463516}
+:is(.segments,.rank-tabs) button[aria-pressed=true]{z-index:1}
+.breeze,.spark-burst,.spark-burst i{position:absolute;inset:0;pointer-events:none}
+.breeze{overflow:hidden;z-index:-2;container-type:size}
+.feedback{position:relative}
+.greetings button,.shortcuts button,.market button,.draw-now,.choices button,button.primary,
+.profile-row,.refresh,.item,.original,.current-profile,.extras button{position:relative}
+.tap-wave{pointer-events:none;position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0}
+.spark-burst{z-index:1}
+.spark-burst i{width:13px;height:16px;opacity:0;background:#ffeb93;clip-path:polygon(50% 0,63% 35%,100% 50%,63% 65%,50% 100%,37% 65%,0 50%,37% 35%)}
+.spark-burst i:nth-child(3n){background:#ffabc1}
+.feedback .spark-burst i:nth-child(2n){background:#48ba85}
+.spark-burst i.love{width:16px;height:15px;background:#ff8cab;clip-path:path("M8 15C5 12 0 9 0 5C0 0 5 -1 8 3C11 -1 16 0 16 5C16 9 11 12 8 15Z")}
+.chart g rect:last-child{transform-box:fill-box;transform-origin:bottom}
+@media(prefers-reduced-motion:no-preference){
+  nav a[aria-current=page] i{animation:select-page .34s var(--spring)}
+  /* The forest has three depths: reflected light, pollen and drifting blossom. */
+  .breeze::before,.breeze::after{content:"";position:absolute}
+  .breeze::before{
+    inset:-25% 0 0 25%;
+    background:linear-gradient(116deg,transparent 18%,#fff4b429 24%,transparent 28%,#fffac42e 41%,transparent 44%,#fff5a435 52%,transparent 58%);
+    animation:daylight 7s ease-in-out infinite alternate
+  }
+  .breeze::after{
+    top:81%;left:47%;width:13%;height:2px;background:#ffffc2bd;border-radius:100%;
+    box-shadow:-12px 10px 1px #fff6c4ad,18px 20px 1px #faffb392,45px -6px 1px #fff2aa91;
+    animation:water 3.4s ease-in-out infinite alternate
+  }
+  .breeze i,.breeze b{position:absolute;display:block}
+  .breeze i{
+    top:-15px;left:43%;width:12px;height:8px;--fall:330px;
+    border-radius:90% 10% 85% 12%;background:linear-gradient(145deg,#fff2e4 14%,#ffaebd 90%);
+    animation:petal 7.4s linear -2.4s infinite
+  }
+  @supports(height:1cqh){.breeze i{--fall:115cqh}}
+  .breeze i:nth-child(2){left:57%;width:8px;height:6px;animation-duration:10.6s;animation-delay:-8.2s}
+  .breeze i:nth-child(3){left:30%;width:9px;height:6px;animation-duration:9.5s;animation-delay:-1.2s}
+  .breeze i:nth-child(4){left:93%;animation-duration:6.9s;animation-delay:-4.3s}
+  .breeze i:nth-child(5){left:52%;width:15px;height:10px;animation-duration:8s;animation-delay:-5.6s}
+  .breeze i:nth-child(6){left:19%;width:7px;height:5px;animation-duration:12s;animation-delay:-7s}
+  .breeze b{
+    top:64%;left:45%;width:4px;height:4px;border-radius:50%;background:#fffabc;
+    box-shadow:0 0 7px 2px #f9eb72a3;animation:pollen 5.2s ease-in-out infinite
+  }
+  .breeze b:nth-of-type(2){top:32%;left:52%;animation-delay:-2s}
+  .breeze b:nth-of-type(3){top:91%;left:25%;animation-delay:-3.5s}
+  .breeze b:nth-of-type(4){top:71%;left:91%;animation-delay:-1s}
+  .breeze b:nth-of-type(5){top:82%;left:58%;animation-delay:-4.1s}
+  .breeze b:nth-of-type(6){top:25%;left:37%;animation-delay:-1.6s}
+  .presence i{animation:beacon 3s ease-out infinite}
+  .affection .icon{animation:heartbeat 4.6s ease-in-out 1s infinite}
+  .grove:not(.in-view) :is(.breeze i,.breeze b,.presence i,.affection .icon),
+  .grove:not(.in-view) .breeze::before,.grove:not(.in-view) .breeze::after,
+  .page-hidden *,.page-hidden *::before,.page-hidden *::after{animation-play-state:paused!important}
+  .brand span{animation:leaf-in .58s var(--spring)}
+  #viewer[aria-busy=false],.member-face img{animation:appear .34s ease-out}
+  nav a[aria-current=page] .icon,.segments button[aria-pressed=true] .icon,
+  .rank-tabs button[aria-pressed=true] .icon{animation:pop .38s var(--spring)}
+  .viewer-banner>.icon{animation:petals-in .76s ease-out}
+  .profile-row[aria-pressed=true] .profile-favor .icon{animation:pop .42s .14s var(--spring) backwards}
+  details[open] > button{animation:unfold .28s ease-out}
+  .ring circle[class]{animation:trace .8s .16s cubic-bezier(.23,.74,.2,1) backwards}
+  .time-window>.icon{animation:point .48s .15s var(--spring) backwards}
+  .cooldown>.icon{animation:pop .45s var(--spring)}
+  .time-window,.setting-state,.media,.art[src]{animation:appear .32s ease-out}
+  .loading div{overflow:hidden;position:relative;animation:none}
+  .loading div::after{
+    content:"";position:absolute;inset:0;background:linear-gradient(106deg,transparent 28%,#ffffffa3,transparent 72%);
+    animation:scan 1.45s ease-in-out infinite
+  }
+
+  /* A native dialog can release focus immediately while the top layer fades. */
+  dialog{--shift:26px;transform-origin:center 80%}
+  dialog.from-top{--shift:-22px;transform-origin:center 20%}
+  dialog[open]{animation:sheet-in .32s var(--spring)}
+  dialog[open]::backdrop{animation:appear .22s ease-out}
+  @supports(transition-behavior:allow-discrete){
+    dialog,dialog::backdrop{
+      opacity:0;
+      transition:opacity .15s ease-out,transform .17s ease-in,display .18s allow-discrete,overlay .18s allow-discrete
+    }
+    dialog{transform:translateY(var(--shift)) scale(.96)}
+    dialog[open],dialog[open]::backdrop{opacity:1;animation:none}
+    dialog[open]{transform:none;transition:opacity .2s ease-out,transform .35s var(--spring)}
+    dialog:not([open]),dialog:not([open])::backdrop{pointer-events:none}
+    @starting-style{
+      dialog[open],dialog[open]::backdrop{opacity:0}
+      dialog[open]{transform:translateY(var(--shift)) scale(.92)}
+    }
+  }
+
+  /* One foil sweep after the actual image arrives, including remote card art. */
+  .mount::after,.illustration::after{
+    content:"";position:absolute;inset:-12% 0;pointer-events:none;transform:translateX(-115%);
+    background:linear-gradient(112deg,transparent 24%,#cdfaff12 34%,#fffff798 46%,#ffdef747 50%,
+                                      #fffbc266 55%,transparent 65%);mix-blend-mode:screen
+  }
+  .mount.unveiled::after{animation:scan 1.18s .34s ease-in-out}
+  .mount.unveiled .ribbon{animation:unfold .46s .46s var(--spring) backwards}
+  .summary .stars{display:inline-block;animation:star-in .62s .24s ease-out backwards}
+  .summary dl{animation:unfold .42s .18s ease-out backwards}
+  .illustration .art,.item-art,.change-profile .icon,.refresh .icon,.exit .icon,
+  .task>.icon,.ticket .foil .icon,.modal-title button .icon{transition:transform .36s var(--spring)}
+  .current-profile:active .change-profile .icon{transform:rotate(180deg)}
+  .refresh:active .icon{transform:rotate(210deg)}
+  .task:enabled:active>.icon{transform:translateX(4px)}
+  @media(hover:hover) and (pointer:fine){
+    .ticket:hover .illustration::after{animation:scan .94s ease-in-out}
+    .ticket:hover .art{transform:scale(1.045)}
+    .ticket:hover .foil .icon{transform:scale(1.2)}
+    .item:hover .item-art{transform:translateY(-3px) rotate(-2deg)}
+    .task:enabled:hover>.icon,.exit:hover .icon{transform:translateX(3px)}
+    .current-profile:hover .change-profile .icon{transform:translateY(3px)}
+    .refresh:hover .icon{transform:rotate(110deg)}
+    .modal-title button:hover .icon{transform:rotate(90deg)}
+    .greetings button:first-child:hover .icon{animation:turn 3s linear infinite}
+    .greetings button:last-child:hover .icon,.shortcuts button:hover .icon{animation:pop .5s var(--spring)}
+  }
+}
+@keyframes appear{from{opacity:0}}
+@keyframes select-page{from{transform:scaleX(.55);opacity:.45}}
+@keyframes leaf-in{from{transform:rotate(-24deg) scale(.75)}}
+@keyframes pop{0%{transform:scale(.64) rotate(-9deg)}60%{transform:scale(1.14) rotate(4deg)}100%{transform:none}}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes unfold{from{opacity:0;transform:translateY(10px)}}
+@keyframes sheet-in{from{opacity:0;transform:translateY(var(--shift)) scale(.92)}}
+@keyframes petals-in{from{transform:rotate(-40deg) scale(.6);opacity:0}}
+@keyframes point{from{transform:translateX(-6px);opacity:.2}}
+@keyframes scan{from{transform:translateX(-105%)}to{transform:translateX(105%)}}
+@keyframes trace{from{stroke-dasharray:0 100}}
+@keyframes star-in{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes daylight{from{opacity:.24;transform:translateX(6%)}to{opacity:1;transform:translateX(-8%)}}
+@keyframes water{from{opacity:.25;transform:scaleX(.56)}to{opacity:.95;transform:scaleX(1.12)}}
+@keyframes beacon{0%{box-shadow:0 0 0 0 #dcff9a85}62%,100%{box-shadow:0 0 0 7px transparent}}
+@keyframes heartbeat{0%,22%,100%{transform:scale(1)}6%,15%{transform:scale(1.22)}10%{transform:scale(1.02)}}
+@keyframes petal{
+  0%{transform:translate3d(16px,0,0) rotate(0deg);opacity:0}
+  13%{opacity:.85}
+  28%{transform:translate3d(-15px,calc(var(--fall)*.28),0) rotate(95deg) rotateY(45deg)}
+  52%{transform:translate3d(9px,calc(var(--fall)*.52),0) rotate(188deg) rotateY(145deg)}
+  80%{transform:translate3d(-35px,calc(var(--fall)*.8),0) rotate(287deg) rotateY(240deg);opacity:.92}
+  100%{transform:translate3d(-25px,var(--fall),0) rotate(390deg) rotateY(360deg);opacity:0}
+}
+@keyframes pollen{
+  0%{opacity:0;transform:translate3d(0,12px,0) scale(.6)}
+  42%{opacity:.9;transform:translate3d(-10px,-12px,0)}
+  100%{opacity:0;transform:translate3d(7px,-47px,0) scale(.5)}
+}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after,dialog::backdrop{animation:none!important;transition:none!important}
+  .startup-help{animation:reveal 0s 7s backwards!important}
+  a:hover,a:active,body button:enabled:hover,body button:enabled:active{transform:none!important}
+}
