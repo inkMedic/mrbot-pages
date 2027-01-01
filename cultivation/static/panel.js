@@ -1190,6 +1190,37 @@ function itemButtons(){
       html`<button class="item" data-open="buy" data-name="${i.name}">${itemArt(i)}
         <b>${i.name}</b><small>${benefit(i)}</small><div>${cost(i.price)}<i>＋</i></div></button>`);
 }
+const imageStyles = {
+  huajian:['花笺版','新版，默认使用','leaf'],
+  classic:['经典版','沿用旧版排版和文字回执','book'],
+};
+function imageStyleDialog() {
+  const current=game.state.imageStyle;
+  modal('图片风格',html`${targetLabel()}
+    <p>点击风格即可切换 QQ 养成回复。只对当前会话生效，卡面和抽卡规则保持不变。</p>
+    <div class="image-styles">
+      ${Object.entries(imageStyles).map(([key,[name,hint,symbol]])=>html`
+        <button data-op="image_style" data-value="${key}" aria-pressed="${key===current}" ${key===current?'disabled':''}>
+          ${icon(symbol)}<span><b>${name}</b><small>${hint}</small></span>${key===current?icon('check'):''}
+        </button>`)}
+    </div>`);
+}
+function management(p) {
+  const style=imageStyles[p?.imageStyle]?.[0];
+  if(!game.manager)return html`
+    ${style?html`<div class="setting-label">${icon('album')}图片风格<span class="setting-state">${style}</span></div>`:''}
+    <p>仅群主和 QQ 管理员可管理本群档案。</p>`;
+  if(!p)return '';
+  return html`
+    ${style?html`<button data-open="image_style">${icon('album')}图片风格<span class="setting-state" data-enabled="true">${style}</span></button>`:''}
+    <button data-open="recall">${icon('clock')}自动撤回<span class="setting-state" data-enabled="${p.autoDelete}">${p.autoDelete?'已开启':'已关闭'}</span></button>
+    ${p.status==='active'?html`
+      ${trigger('share','绑定群聊','people')}${trigger('bind','改用其他档案','link')}
+      ${trigger('phone','绑定手机号','profile')}${trigger('unbind','解除绑定','close')}`:''}
+    ${p.profileId?html`<details class="profile-number">
+      <summary class="setting-label">${icon('book')}档案编号${icon('down')}</summary>
+      <small>${p.profileId}</small></details>`:''}`;
+}
 function more() {
   const p=game.state;
   return html`
@@ -1202,11 +1233,7 @@ function more() {
         ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','chart'):''}
         ${trigger('leaderboard','全服排行榜','trophy')}${p && p.status!=='locked'?trigger('visitors','最近访客','people'):''}</section>
       <section><h2>养成管理</h2>
-        ${!game.manager?html`<p>仅群主和 QQ 管理员可管理本群档案。</p>`:p?.status==='active'?html`
-          ${trigger('share','绑定群聊','people')}${trigger('bind','改用其他档案','link')}
-          ${trigger('phone','绑定手机号','profile')}
-          <button data-open="recall">${icon('clock')}自动撤回<span class="setting-state" data-enabled="${p.autoDelete}">${p.autoDelete?'已开启':'已关闭'}</span></button>
-          ${trigger('unbind','解除绑定','close')}`:''}
+        ${management(p)}
         ${trigger('help','养成说明','info')}</section>
     </div>${p?.status!=='active'?needProfile():''}`;
 }
@@ -1755,6 +1782,8 @@ function renderNotifications(focus){
   const once=game.once;
   const remaining=Date.parse(once?.until)-Date.now()-(offset || 0);
   const covered=settings.complete || (settings.own && once?.mine);
+  const enabled=settings.own || settings.hungry || settings.danger || settings.complete || settings.quiet ||
+    (remaining>0 && once.subscribed);
   function option(key,symbol,name,hint,enabled=settings[key]){
     const choice=(value,label,selected)=>html`<label>
       <input type="radio" name="${key}" value="${value}" ${selected?'checked':''}>
@@ -1786,7 +1815,11 @@ function renderNotifications(focus){
     </section>
     <div class="notify-list">
       ${option('quiet','moon','夜间免打扰','北京时间 23:00 到次日 08:00 不 @ 我')}
-    </div>`.value;
+    </div>
+    <button class="notify-off" data-op="notify_off" aria-describedby="notify-off-hint" ${enabled?'':'disabled'}>
+      ${enabled?'关闭全部提醒':'已关闭全部提醒'}
+    </button>
+    <small id="notify-off-hint">同时取消本次订阅并关闭夜间免打扰。</small>`.value;
   if(remaining>0){
     const row=box.querySelector('.notify-once');
     visitTicker=setTimeout(()=>row.remove(),remaining);
@@ -1806,6 +1839,7 @@ async function openAction(op,name) {
   if(op==='leaderboard')return openLeaderboard();
   if(op==='visitors')return openVisitors();
   if(op==='notifications')return openNotifications();
+  if(op==='image_style')return imageStyleDialog();
   if(['ranking','pool','reward','revive'].includes(op)) return openInfo(op);
   if(op==='picture') return submit(op);
   if(op==='share'||op==='bind')return chooseBinding(op);
@@ -1860,13 +1894,13 @@ async function submit(op,value='',binding) {
   const version=routeVersion;
   const choice=selectedChoice();
   const media=['picture','voice','previous','next'].includes(op);
-  const notice=op==='notify_once'||op==='notify_preference';
+  const notice=op==='notify_once'||op==='notify_preference'||op==='notify_off';
   const stamp=dialogVersion;
   let operation;
   if(!media)pages.clear();
   if(notice){
     popup.querySelector('.notify-hint [role=status]').textContent='保存中…';
-    popup.querySelectorAll('.notify-choices input').forEach(input=>input.disabled=true);
+    popup.querySelectorAll('.notify-choices input,.notify-off').forEach(input=>input.disabled=true);
   }else loadingModal(media?'正在查找':'正在处理');
   try {
     const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
