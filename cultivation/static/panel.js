@@ -972,7 +972,7 @@ function profileMark(c) {
 }
 function chooser(current=selectedChoice()) {
   const hint=current?.profile===null?'尚未领养':'养成档案';
-  const notify=section==='profile' && game.state && current.scope==='group';
+  const notify=section==='profile' && game.state;
   return html`<section class="profile-picker${notify?' with-notifications':''}">
     <button class="current-profile" aria-haspopup="dialog">
       ${profileMark(current)}
@@ -1229,7 +1229,7 @@ function more() {
         ${chibi('玩耍')}
         <div>${trigger('picture','表情包','album')}${trigger('voice','丛雨语录','music')}</div></section>
       <section><h2>每日陪伴</h2>${p?.status==='active'?html`${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}`:''}
-        ${p && selectedChoice().scope==='group'?trigger('notifications','通知订阅','bell'):''}
+        ${p?trigger('notifications','通知订阅','bell'):''}
         ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','chart'):''}
         ${trigger('leaderboard','全服排行榜','trophy')}${p && p.status!=='locked'?trigger('visitors','最近访客','people'):''}</section>
       <section><h2>养成管理</h2>
@@ -1762,64 +1762,80 @@ async function chooseBinding(op) {
 }
 function openNotifications(){
   const title=html`${icon('bell')}通知订阅`;
-  if(!game.state || selectedChoice().scope!=='group'){
-    return modal(title,html`<p>请先切换到已领养丛雨的群聊。</p>`);
+  if(!game.state){
+    return modal(title,html`<p>请先领养丛雨或绑定已有档案。</p>`);
   }
   modal(title,html`${targetLabel()}
-    <div class="notify-hint">点文字自动保存，只改你在本群的设置。<span role="status"></span></div>
+    <div class="notify-hint">点文字自动保存，只改${selectedChoice().scope==='group'?'你在本群的':'当前私聊的'}设置。<span role="status"></span></div>
     <div class="notifications"></div>`);
   renderNotifications();
+}
+function deliveryHint(settings){
+  if(settings.delivery==='private')return '只通过 QQ 私聊提醒你，不在群里 @ 你。';
+  const group=settings.available?'优先在群里 @ 你。':'本群暂时不能主动发消息，会尝试回复最近 60 分钟内的群消息。';
+  return group+(settings.private_available?'群里发不了就改用私聊。':'群里发不了会尝试私聊。还没添加机器人为好友就跳过。');
 }
 function renderNotifications(focus){
   clearTimeout(visitTicker);
   const box=popup.querySelector('.notifications');
   const settings=game.notifications;
-  if(!['own','quiet','hungry','danger','complete','available'].every(k=>typeof settings?.[k]==='boolean')){
+  const personal=selectedChoice().scope==='c2c';
+  const fields=['quiet','hungry','danger','complete','available','private_available'];
+  fields.push(personal?'paused':'own');
+  if(!fields.every(k=>typeof settings?.[k]==='boolean') ||
+     !(personal?settings.delivery==='private':['group','private'].includes(settings.delivery))){
     box.innerHTML=html`<p role="alert">暂时读不到你的设置，请刷新后再试。</p>
       <button class="notify-retry" data-open="refresh">刷新档案</button>`.value;
     return;
   }
-  const once=game.once;
+  const once=personal?null:game.once;
   const remaining=Date.parse(once?.until)-Date.now()-(offset || 0);
   const covered=settings.complete || (settings.own && once?.mine);
-  const anyEnabled=settings.own || settings.hungry || settings.danger || settings.complete || settings.quiet ||
+  const anyEnabled=(!personal && settings.own) || settings.hungry || settings.danger || settings.complete || settings.quiet ||
     (remaining>0 && once.subscribed);
   function option(key,symbol,name,hint,enabled=settings[key]){
-    const choice=(value,label,selected)=>html`<label>
-      <input type="radio" name="${key}" value="${value}" ${selected?'checked':''}>
+    const labels=key==='delivery' ? [['group','群里 @ 我'],['private','私聊我']] : [['on','开启'],['off','关闭']];
+    const selected=key==='delivery'?settings.delivery:enabled?'on':'off';
+    const choice=([value,label])=>html`<label>
+      <input type="radio" name="${key}" value="${value}" ${value===selected?'checked':''}>
       <span>${icon('check')}${label}</span>
     </label>`;
     return html`<div class="notify-option ${key}" role="radiogroup" aria-labelledby="name-${key}" aria-describedby="hint-${key}">
       ${icon(symbol)}<b id="name-${key}">${name}</b>
-      <div class="notify-choices">${choice('on','开启',enabled)}${choice('off','关闭',!enabled)}</div>
+      <div class="notify-choices">${labels.map(choice)}</div>
       <small id="hint-${key}">${hint}</small>
     </div>`;
   }
+  const unavailable=settings.delivery==='private' && !settings.private_available;
   box.innerHTML=html`
-    ${settings.available?'':html`<p role="status" class="notify-unavailable">${icon('info')}本群暂时不能发提醒。你可以先设置，等群里允许后再接收。</p>`}
+    ${personal?html`<section class="notify-personal">
+      <h3>${icon('person')}QQ 私聊提醒${settings.paused?html`<span>已暂停</span>`:''}</h3>
+      <small>${settings.paused?'已连续 7 天未在私聊里使用养成。下次使用时会恢复已开启的提醒。':'加好友并允许主动消息后，在私聊里使用养成会自动订阅。连续 7 天未使用会暂停。'}手动关闭的项目不会自动开启。</small>
+    </section>`:html`<div class="notify-list">${option('delivery','bell','提醒方式',deliveryHint(settings))}</div>`}
+    ${unavailable?html`<p role="status" class="notify-unavailable">${icon('info')}要收到主动提醒，请添加机器人为好友，并允许接收私聊主动消息。</p>`:''}
     ${remaining>0?html`<div class="notify-once">
       ${covered && !once.subscribed
         ? html`<span>${icon('check')}已开启这次的结束提醒，无需重复订阅。</span>`
         : option('once','clock','只提醒这一次',covered?'关闭后，常规提醒仍然有效。':'这次打工或约会结束后自动关闭。',once.subscribed)}
     </div>`:''}
-    <div class="notify-list">
-      ${option('own','person','自动提醒','打工或约会结束时，提醒发起人。\n丛雨饿了或濒危时，提醒最近照料她的人。')}
-    </div>
+    ${personal?'':html`<div class="notify-list">
+      ${option('own','person','自动提醒','打工或约会结束时提醒发起人。饿了或濒危时，若没人订阅该项，就提醒最近照料丛雨的人。')}
+    </div>`}
     <section aria-labelledby="notify-always">
-      <h3 id="notify-always">不管谁照料，都提醒我</h3>
+      <h3 id="notify-always">${personal?'提醒内容':'不管谁照料，都提醒我'}</h3>
       <div class="notify-list">
         ${option('hungry','food','丛雨饿了','饱腹度低于 30')}
         ${option('danger','profile','丛雨濒危','饱腹度低于 10，且健康度低于 20')}
-        ${option('complete','clock','活动结束','打工或约会结束时在群里 @ 我')}
+        ${option('complete','clock','活动结束','打工或约会结束时提醒我')}
       </div>
     </section>
     <div class="notify-list">
-      ${option('quiet','moon','夜间免打扰','北京时间 23:00 到次日 08:00 不 @ 我')}
+      ${option('quiet','moon','夜间免打扰','北京时间 23:00 到次日 08:00 不提醒我')}
     </div>
     <button class="notify-off" data-op="notify_off" aria-describedby="notify-off-hint" ${anyEnabled?'':'disabled'}>
       ${anyEnabled?'关闭全部提醒':'已关闭全部提醒'}
     </button>
-    <small id="notify-off-hint">同时取消本次订阅并关闭夜间免打扰。</small>`.value;
+    <small id="notify-off-hint">${personal?'只影响当前私聊，同时关闭夜间免打扰。':'同时取消本次订阅并关闭夜间免打扰。'}</small>`.value;
   if(remaining>0){
     const row=box.querySelector('.notify-once');
     visitTicker=setTimeout(()=>row.remove(),remaining);
@@ -1829,6 +1845,7 @@ function renderNotifications(focus){
 popup.addEventListener('change',e=>{
   const input=e.target;
   if(!input.matches('.notify-choices input') || busy)return;
+  if(input.name==='delivery')return submit('notify_delivery',input.value);
   const once=input.name==='once';
   submit(once?'notify_once':'notify_preference',input.value+','+(once?game.once.until:input.name));
 });
@@ -1894,7 +1911,7 @@ async function submit(op,value='',binding) {
   const version=routeVersion;
   const choice=selectedChoice();
   const media=['picture','voice','previous','next'].includes(op);
-  const notice=op==='notify_once'||op==='notify_preference'||op==='notify_off';
+  const notice=['notify_once','notify_preference','notify_off','notify_delivery'].includes(op);
   const stamp=dialogVersion;
   let operation;
   if(!media)pages.clear();
@@ -1914,7 +1931,7 @@ async function submit(op,value='',binding) {
       game.notifications=result.notifications;
       game.once=result.once;
       if(sceneOpen(stamp)){
-        renderNotifications(op==='notify_once'?'once':value.split(',')[1]);
+        renderNotifications(op==='notify_preference'?value.split(',')[1]:op.slice('notify_'.length));
         popup.querySelector('.notify-hint [role=status]').textContent='已保存';
       }
       return;

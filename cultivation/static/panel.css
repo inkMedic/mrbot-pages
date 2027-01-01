@@ -872,7 +872,7 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
   .contributor strong{font-size:14px}
 }
 
-/* Personal settings follow the current group, even for shared profiles. */
+/* Notification settings follow the selected conversation, even for shared profiles. */
 .profile-tool{padding:10px 14px;min-height:42px;border-radius:24px;font-size:14px;font-weight:650;flex:none}
 .profile-tool .icon{width:19px;height:19px}
 .visitor-link{background:#eee9ff;color:#513883}
@@ -895,6 +895,12 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
 .notify-once>span{color:var(--accent)}
 .notify-unavailable .icon,.notify-once>span .icon{width:18px;height:18px;margin-top:1px}
 .notify-list{background:white;border-radius:18px}
+.notify-personal{background:var(--surface);border-radius:18px;padding:12px 15px}
+#popup .notify-personal h3{margin:0 0 5px;color:var(--accent)}
+.notify-personal h3 span{margin-left:auto;font-size:12px;border-radius:12px;padding:2px 9px;background:#fff0c1;color:#684500}
+.notify-personal .icon{width:18px;height:18px}
+.notify-personal small{display:block;line-height:1.65;text-wrap:pretty}
+.notify-option.delivery .notify-choices{gap:16px}
 .notify-option{
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
   margin:0 15px;padding:5px 0 13px;column-gap:9px
@@ -937,6 +943,7 @@ body button:enabled:active{transform:scale(.96);border-radius:14px}
 @media(max-width:355px){
   .with-notifications .profile-hint,.notify-option>.icon{display:none}
   .notify-option{grid-template-columns:minmax(0,1fr) auto}
+  .notify-option.delivery .notify-choices{gap:6px}
   .notify-hint{font-size:12px}
 }
 
