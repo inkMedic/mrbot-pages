@@ -4,6 +4,14 @@ const home = external ? '/' : new URL('../',import.meta.url).pathname;
 const backend = external ? 'https://apis.nappig.com/ytgame/cultivation/remote/' : home;
 const proofKey = 'cv-proof';
 let awaitingCookie = false;
+// QQ may pass its transparent navigation hint in the URL or a hash route.
+// Keep the hint on browser destinations, separate from API filters.
+const hashQuery=location.hash.indexOf('?');
+const navAlpha=new URLSearchParams(location.search).get('_nav_alpha')==='0' ||
+  (hashQuery>=0 && new URLSearchParams(location.hash.slice(hashQuery+1)).get('_nav_alpha')==='0');
+const qqNavigation=navAlpha && /QQ/i.test(navigator.userAgent);
+const portrait=matchMedia('(orientation: portrait)');
+const initialTitle=document.title;
 const titles = {album: '我的卡册', stats: '抽卡统计', profile: '养成', shop:'商店', more:'更多', draw: '抽卡详情'};
 const notices = {
   cancelled: 'QQ 授权未完成，请重新登录。',
@@ -41,6 +49,9 @@ function readRoute(target) {
   }
   activeRoom=query.get('room') || '';
   if(!activeRoom)query.delete('room');
+  if(section==='more' && activeRoom && target.searchParams.get('open')==='notifications'){
+    query.set('open','notifications');
+  }
 }
 
 // Only markup from this module can be inserted as HTML. Server fields are text.
@@ -62,6 +73,7 @@ function url(page, fields={}) {
   if(activeRoom && !args.has('room')) args.set('room',activeRoom);
   if(!args.get('room')) args.delete('room');
   if(external && page) args.set('pagePath',page);
+  if(navAlpha)args.set('_nav_alpha','0');
   // Older QQ WebViews implement URLSearchParams but not its size property.
   const search = args.toString();
   return home + (external?'':page) + (search?'?'+search:'');
@@ -619,6 +631,7 @@ async function downloadOriginal(detail,card) {
 async function authorize(){
   const login=new URLSearchParams(query);
   login.set('pagePath',path);
+  if(navAlpha)login.set('_nav_alpha','0');
   if(external) {
     const verifier=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
       .replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
@@ -652,16 +665,22 @@ function rememberPage(data) {
   if(playPages.includes(section)){
     for(const key of playPages){
       const saved=pages.get(key);
-      if(saved?.room===activeRoom && (saved.data.key!==data.key || saved.data.revision!==data.revision ||
+      if(saved?.room!==activeRoom)continue;
+      if(saved.data.key!==data.key || saved.data.revision!==data.revision ||
          saved.data.manager!==data.manager || ['coin','status','level','action','until'].some(
-           field=>saved.data.state?.[field]!==data.state?.[field])))pages.delete(key);
+           field=>saved.data.state?.[field]!==data.state?.[field]))pages.delete(key);
+      // Both the dashboard and More open the same personal subscription dialog.
+      else if('notifications' in data){
+        saved.data.notifications=data.notifications;
+        saved.data.once=data.once;
+      }
     }
   }
   pages.set(section,{path,room:activeRoom,query:new URLSearchParams(query),data,offset,
     root:main.firstElementChild,scroll:0,loaded:Date.now()});
 }
 function canResume(saved) {
-  if(!saved || saved.path!==path || saved.room!==activeRoom || Date.now()-saved.loaded>reuseMs)return false;
+  if(!saved || saved.path!==path || saved.room!==activeRoom || query.has('open') || Date.now()-saved.loaded>reuseMs)return false;
   if(playPages.includes(section))return true;
   if(section==='draw')return saved.query.toString()===query.toString();
   const {month,level,page}=saved.data;
@@ -747,7 +766,10 @@ function visit(target) {
   loadPage();
 }
 function updateTitle() {
-  document.title='丛雨丸'+(section==='album'?'卡册':titles[section]);
+  const fullscreen=qqNavigation && portrait.matches;
+  const title=section?'丛雨丸'+(section==='album'?'卡册':titles[section]):initialTitle;
+  document.documentElement.dataset.qqFullscreen=String(fullscreen);
+  document.title=fullscreen?'':title;
   document.querySelector('#page-title').textContent=playPages.includes(section)?titles[section]:'';
 }
 async function load() {
@@ -762,7 +784,7 @@ async function load() {
     return;
   }
   if (pagePath(target)===null) {
-    notice('无法打开这个页面。', '返回卡册', home);
+    notice('无法打开这个页面。', '返回卡册', url(''));
     return;
   }
   readRoute(target);
@@ -838,18 +860,19 @@ async function loadPage() {
     if(version!==routeVersion)return;
     if(err.status===403)pages.clear();
     const back = [400,404].includes(err.status) || (activeRoom && err.status===403);
-    notice(errorText(err), back ? '返回全部卡册' : '重新加载', back ? home : location.href);
+    notice(errorText(err), back ? '返回全部卡册' : '重新加载', back ? url('',{room:''}) : location.href);
   }
 }
 
+document.querySelector('.brand').href=url('');
+if(navAlpha && !external)exit.action=home+'logout?_nav_alpha=0';
 if(external) {
-  document.querySelector('.brand').href=home;
   exit.addEventListener('submit', async e=>{
     e.preventDefault();
     try {
       const r=await apiFetch('logout',{method:'POST'});
       if(!r.ok) throw new Error();
-      location.replace('/?auth=logout');
+      location.replace(url('',{auth:'logout',room:''}));
     } catch {
       notice('退出未完成，请重新加载再试。','重新加载',location.href);
     }
@@ -949,15 +972,17 @@ function profileMark(c) {
 }
 function chooser(current=selectedChoice()) {
   const hint=current?.profile===null?'尚未领养':'养成档案';
-  return html`<section class="profile-picker">
+  const notify=section==='profile' && game.state && current.scope==='group';
+  return html`<section class="profile-picker${notify?' with-notifications':''}">
     <button class="current-profile" aria-haspopup="dialog">
       ${profileMark(current)}
-      <span class="profile-copy"><small>${hint}${current?.bot?html`<span class="bot-name">${icon('leaf')}${current.bot}</span>`:''}</small>
+      <span class="profile-copy"><small>${notify && current.bot?html`<span class="profile-hint">${hint}</span>`:hint}${current?.bot?html`<span class="bot-name">${icon('leaf')}${current.bot}</span>`:''}</small>
         <b>${profileName(current)}</b></span>
       <span class="change-profile">切换档案${icon('down')}</span>
     </button>
+    ${notify?html`<button class="profile-tool notification-link" data-open="notifications" aria-label="通知订阅" aria-haspopup="dialog">${icon('bell')}<span>通知订阅</span></button>`:''}
     ${section==='profile' && game.state && game.state.status!=='locked'?html`
-      <button class="visitor-link" aria-label="最近访客" data-open="visitors">${icon('people')}<span>最近访客</span></button>`:''}
+      <button class="profile-tool visitor-link" aria-label="最近访客" data-open="visitors">${icon('people')}<span>最近访客</span></button>`:''}
     ${playPages.includes(section)?html`<button class="refresh" aria-label="刷新档案" data-open="refresh">${icon('refresh')}</button>`:''}
   </section>`;
 }
@@ -1173,6 +1198,7 @@ function more() {
         ${chibi('玩耍')}
         <div>${trigger('picture','表情包','album')}${trigger('voice','丛雨语录','music')}</div></section>
       <section><h2>每日陪伴</h2>${p?.status==='active'?html`${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}`:''}
+        ${p && selectedChoice().scope==='group'?trigger('notifications','通知订阅','bell'):''}
         ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','chart'):''}
         ${trigger('leaderboard','全服排行榜','trophy')}${p && p.status!=='locked'?trigger('visitors','最近访客','people'):''}</section>
       <section><h2>养成管理</h2>
@@ -1327,6 +1353,12 @@ async function loadPlay(choice,{entering=false,refreshing=false,reselect=false}=
       setRoom(current.room);
       rememberChoice(current);
       renderPlay(previous);
+      if(query.get('open')==='notifications'){
+        // A QQ link opens this group's own settings once, including after login.
+        query.delete('open');
+        history.replaceState(null,'',url(path,query));
+        openNotifications();
+      }
       rememberPage(next);
     }
     if(reselect)chooseProfile(next.choices,current.room,c=>loadPlay(c),false);
@@ -1346,6 +1378,7 @@ async function loadPlay(choice,{entering=false,refreshing=false,reselect=false}=
     const reset=container.querySelector('.reset-room');
     if(reset)reset.onclick=()=>{
       forgetChoice();
+      query.delete('open');
       loadPlay(undefined,{reselect:true});
     };
   }
@@ -1440,25 +1473,97 @@ function sceneError(err) {
   return html`<div class="scene-error"><p role="alert">${errorText(err)}</p>
     <button class="primary" data-retry>${icon('refresh')}重新加载</button></div>`;
 }
+// A single dialog can switch tabs while a request is still in flight.
+function boardRequests(){
+  const pending=new Map();
+  return (endpoint,optional=false)=>{
+    if(!pending.has(endpoint)){
+      const task=optional
+        ? apiFetch('api/'+endpoint,{},r=>r.ok?r.json():null).catch(()=>null)
+        : request(endpoint);
+      pending.set(endpoint,task.finally(()=>pending.delete(endpoint)));
+    }
+    return pending.get(endpoint);
+  };
+}
+// Keep each reference only for the displayed snapshot, including visits
+// from this board. Never put lookup references in the DOM.
+function boardLookup(read,endpoint) {
+  const values=new Map();
+  return refs=>{
+    const missing=[...new Set(refs.filter(ref=>ref && !values.has(ref)))];
+    if(missing.length){
+      const args=new URLSearchParams();
+      for(const ref of missing)args.append('ref',ref);
+      const data=read(endpoint+'&'+args,true);
+      for(const ref of missing)values.set(ref,data.then(result=>result?.[ref]));
+    }
+    return values;
+  };
+}
+const boardRef=value=>typeof value==='string' && /^[a-f0-9]{64}$/i.test(value);
+const groupPending=row=>row.scope==='group' && boardRef(row.groupRef);
+const personalEntry=(row,board)=>board.endsWith('Total') || row.scope==='c2c';
+function boardTarget(row,fallback) {
+  return groupPending(row) && (!fallback || fallback==='未知群聊')
+    ? html`<span class="world-group" role="status" aria-busy="true" aria-label="正在读取群名"></span>`
+    : fallback;
+}
+const memberTotal=count=>Number.isSafeInteger(count) && count>0?count+' 人':'';
+function boardMembers(row){
+  if(row.scope!=='group')return '';
+  const total=memberTotal(row.memberCount);
+  if(!total && !groupPending(row))return '';
+  return html`<span class="world-members">${icon('people')}${total ||
+    html`<span class="world-count" role="status" aria-busy="true" aria-label="正在读取群人数"></span>`}</span>`;
+}
+function fillBoardTarget(root,row,names){
+  const field=root.querySelector('.world-group');
+  const count=root.querySelector('.world-count');
+  if(!field && !count)return;
+  names.get(row.groupRef).then(value=>{
+    // The group name and size can arrive independently. Only fill pending
+    // fields, including when an older API returns just a name.
+    if(field?.isConnected){
+      const name=typeof value==='string'?value:value?.name;
+      field.replaceWith((typeof name==='string' && name.trim()) || '未知群聊');
+    }
+    if(count?.isConnected){
+      const total=memberTotal(value?.memberCount);
+      if(total)count.replaceWith(total);
+      else count.parentElement.remove();
+    }
+  });
+}
 function boardEntry(row,board,podium=false){
   const player=board.endsWith('Total');
+  const official=row.scope==='group' && row.officialGroup===true;
   const symbol=worldBoards[board][1];
   const score=BigInt(row.value).toLocaleString('zh-CN');
   const badge=row.self?html`<small class="your-rank">${player?'我':'当前档案'}</small>`:'';
-  const label=player?html`<bdi>${row.target}</bdi>`:relationBadge(row.level);
-  return html`<button data-visit="${row.rank}" class="world-row ${row.self?'mine':''}">
-    <span class="position" aria-label="第 ${row.rank} 名">${row.rank}</span>
-    ${podium?chibi(['玩耍','抱抱','摸摸'][row.rank-1]):''}
-    <span class="world-name"><bdi>${row.name}</bdi>
-      <span>${icon(scopeIcon(row.scope))}${label}${badge}</span>
-    </span>
-    <strong class="world-score ${symbol}">${icon(symbol)}<span>${score}</span></strong>
-    ${podium?'':icon('next')}
-  </button>`;
+  const members=boardMembers(row);
+  const target=player?html`<span class="world-target">${row.scope==='c2c'?icon('person'):''}<bdi>${boardTarget(row,row.target)}</bdi></span>`:'';
+  const portrait=personalEntry(row,board)?face(row.name,null,boardRef(row.avatar))
+    :podium?chibi(['玩耍','抱抱','摸摸'][row.rank-1]):'';
+  return html`<div class="world-entry ${official?'official':''}">
+    <button data-visit="${row.rank}" class="world-row ${row.self?'mine':''}">
+      <span class="position" aria-label="第 ${row.rank} 名">${row.rank}</span>
+      ${portrait}
+      <span class="world-name"><bdi>${player?row.name:boardTarget(row,row.name)}</bdi>
+        ${target}
+        ${members || badge?html`<span class="world-meta">${members}${badge}</span>`:''}
+      </span>
+      <strong class="world-score ${symbol}">${icon(symbol)}<span>${score}</span></strong>
+      ${podium || official?'':icon('next')}
+    </button>
+    ${official?html`<a class="official-group" href="https://qm.qq.com/q/MycaHdxqUw" rel="noreferrer">官方群${icon('next')}</a>`:''}
+  </div>`;
 }
-async function openLeaderboard(board='favor',page=0,restore) {
+async function openLeaderboard(board='favor',read=boardRequests()) {
   const title=html`${icon('trophy')}全服排行榜`;
-  const bot=selectedChoice().bot;
+  const {bot,room}=selectedChoice();
+  const key=game.key;
+  const endpoint=kind=>playEndpoint(kind,key,room)+'&board='+board;
   const tabs=html`<div class="rank-tabs world-tabs" role="group" aria-label="排行类型">
     ${Object.entries(worldBoards).map(([key,[label,symbol]])=>html`<button data-world="${key}" aria-pressed="${key===board}">
       <i aria-hidden="true"></i>${icon(symbol)}${label}</button>`)}
@@ -1466,18 +1571,19 @@ async function openLeaderboard(board='favor',page=0,restore) {
   function render(content){
     modal(title,html`<div class="world">${tabs}${content}</div>`);
     for(const button of popup.querySelectorAll('[data-world]'))button.onclick=()=>{
-      if(button.dataset.world!==board)openLeaderboard(button.dataset.world);
+      if(button.dataset.world!==board)openLeaderboard(button.dataset.world,read);
     };
   }
   render(sceneLoading('world-loading'));
   const stamp=dialogVersion;
   try {
-    const endpoint=playEndpoint('leaderboard',game.key,selectedChoice().room);
-    const data=await request(endpoint+'&board='+board);
+    const data=await read(endpoint('leaderboard'));
     if(!sceneOpen(stamp))return;
     if(data.board!==board || !Array.isArray(data.rows))throw new Error();
     const rows=data.rows;
     const pages=Math.max(1,Math.ceil(rows.length/10));
+    const loadNames=boardLookup(read,endpoint('leaderboard-names')+'&details=1');
+    const loadPortraits=boardLookup(read,endpoint('leaderboard-portraits'));
     function showBoard(index){
       const items=rows.slice(index*10,index*10+10);
       const podium=index===0 && items.length>=3;
@@ -1495,24 +1601,36 @@ async function openLeaderboard(board='favor',page=0,restore) {
           <button data-step="1" ${index+1===pages?'disabled':''}>下一页${icon('next')}</button>
         </div>`:''}`:html`<div class="no-rank">${chibi('start')}暂无上榜记录</div>`}`);
       for(const button of popup.querySelectorAll('[data-step]'))button.onclick=()=>showBoard(index+Number(button.dataset.step));
-      for(const button of popup.querySelectorAll('[data-visit]'))button.onclick=()=>{
+      const names=loadNames(items.filter(groupPending).map(row=>row.groupRef));
+      const portraits=loadPortraits(items.filter(row=>personalEntry(row,board)).map(row=>row.avatar).filter(boardRef));
+      for(const button of popup.querySelectorAll('[data-visit]')){
         const rank=Number(button.dataset.visit);
-        const position={rank,top:popup.scrollTop};
-        openVisit(rows[rank-1],()=>openLeaderboard(board,index,position));
-      };
+        const row=rows[rank-1];
+        fillBoardTarget(button,row,names);
+        const image=button.querySelector('.member-face.pending');
+        if(image)portraits.get(row.avatar).then(src=>{
+          if(!image.isConnected)return;
+          const jpeg=typeof src==='string' && src.startsWith('data:image/jpeg;base64,');
+          image.outerHTML=face(row.name,jpeg?src:null).value;
+        });
+        button.onclick=()=>{
+          const top=popup.scrollTop;
+          openVisit(row,names,()=>{
+            showBoard(index);
+            popup.scrollTop=top;
+            popup.querySelector('[data-visit="'+rank+'"]').focus({preventScroll:true});
+          });
+        };
+      }
     }
-    showBoard(Math.min(page,pages-1));
-    if(restore){
-      popup.scrollTop=restore.top;
-      popup.querySelector('[data-visit="'+restore.rank+'"]')?.focus({preventScroll:true});
-    }
+    showBoard(0);
   } catch(err) {
     if(!sceneOpen(stamp))return;
     render(sceneError(err));
-    popup.querySelector('[data-retry]').onclick=()=>openLeaderboard(board,page,restore);
+    popup.querySelector('[data-retry]').onclick=()=>openLeaderboard(board,read);
   }
 }
-async function openVisit(row,back) {
+async function openVisit(row,names,back) {
   const title=html`${icon('leaf')}串门`;
   function render(body){
     modal(title,html`<button class="back-board" data-back-board>${icon('prev')}返回排行榜</button>${body}`);
@@ -1524,14 +1642,15 @@ async function openVisit(row,back) {
     const data=await request('visit',{visitId:row.visitId});
     if(!sceneOpen(stamp))return;
     render(html`<section class="guest">
-        <div class="guest-name">${icon(scopeIcon(row.scope))}<bdi>${row.target}</bdi><small>只读</small></div>
+        <div class="guest-name">${icon(scopeIcon(row.scope))}<bdi>${boardTarget(row,row.target)}</bdi><small>只读</small></div>
         ${companionCard(data.state,true)}${meters(data.state)}
       </section>`);
+    fillBoardTarget(popup,row,names);
     trackActivity(data.state,Date.parse(data.serverTime)-Date.now(),popup);
   } catch(err) {
     if(!sceneOpen(stamp))return;
     render(sceneError(err));
-    popup.querySelector('[data-retry]').onclick=()=>openVisit(row,back);
+    popup.querySelector('[data-retry]').onclick=()=>openVisit(row,names,back);
   }
 }
 async function openVisitors(){
@@ -1614,12 +1733,63 @@ async function chooseBinding(op) {
     popup.querySelector('.profile-list + p').hidden=Array.from(rows).some(row=>!row.hidden);
   };
 }
+function openNotifications(){
+  const title=html`${icon('bell')}通知订阅`;
+  if(!game.state || selectedChoice().scope!=='group'){
+    return modal(title,html`<p>请先切换到已领养丛雨的群聊。</p>`);
+  }
+  const settings=game.notifications;
+  if(!['own','quiet','hungry','danger','complete','available'].every(k=>typeof settings?.[k]==='boolean')){
+    return modal(title,html`<p role="alert">暂时无法读取订阅设置，请刷新档案后重试。</p>${trigger('refresh','刷新档案','refresh')}`);
+  }
+  const once=game.once;
+  const remaining=Date.parse(once?.until)-Date.now()-(offset || 0);
+  const covered=settings.complete || (settings.own && once?.mine);
+  const current=remaining>0 && (once.subscribed || !covered);
+  function option(key,symbol,name,description){
+    return html`<label class="notify-option ${key}">
+      ${icon(symbol)}
+      <span><b>${name}</b><small id="hint-${key}">${description}</small></span>
+      <input type="checkbox" role="switch" name="${key}" aria-label="${name}" aria-describedby="hint-${key}" ${settings[key]?'checked':''}>
+    </label>`;
+  }
+  modal(title,html`${targetLabel()}
+    ${settings.available?'':html`<p role="status" class="notify-unavailable">${icon('info')}本群暂未确认主动消息权限。可以先保存设置，权限可用后才会发送提醒。</p>`}
+    ${current?html`<div class="notify-once">
+      <button type="button" data-op="notify_once" data-value="${once.subscribed?'off':'on'},${once.until}">
+        ${icon(once.subscribed?'check':'clock')}${once.subscribed?'取消本次订阅':'这次结束提醒我'}
+      </button>
+      <small>${once.subscribed?'取消本次订阅不会更改长期设置。':'仅本次生效，结束后自动取消。'}</small>
+    </div>`:''}
+    <form class="notifications" data-entry="notifications">
+      ${option('own','person','我照料时自动 @ 我','打工或约会结束时提醒发起人。丛雨饿了或濒危时提醒本群最近的照料者。')}
+      <fieldset>
+        <legend>无论谁照料，都在群里 @ 我</legend>
+        ${option('hungry','food','饿了提醒','饱腹度低于 30')}
+        ${option('danger','profile','濒危提醒',html`饱腹度低于 10 <span>且健康低于 20</span>`)}
+        ${option('complete','clock','完成提醒','打工或约会结束')}
+      </fieldset>
+      ${option('quiet','moon','夜间免打扰',html`北京时间 <span>23:00 至次日 08:00</span> <span>不 @ 我</span>`)}
+      <button class="primary" type="submit">${icon('check')}保存订阅</button>
+    </form>`);
+  if(current){
+    const box=popup.querySelector('.notify-once'),button=box.querySelector('button');
+    const hint=box.querySelector('small'),original=hint.textContent;
+    const form=popup.querySelector('form.notifications');
+    form.addEventListener('change',()=>{
+      button.disabled=Array.from(form.querySelectorAll('input')).some(input=>input.checked!==settings[input.name]);
+      hint.textContent=button.disabled?'请先保存下面的订阅更改。':original;
+    });
+    visitTicker=setTimeout(()=>box.remove(),remaining);
+  }
+}
 async function openAction(op,name) {
   if(op==='close')return closeDialog(popup.hasAttribute('open')?popup:main.querySelector('dialog'));
   if(op==='refresh') { if(popup.hasAttribute('open'))closeDialog(popup);return loadPlay(); }
   if(op==='pick') return loadPlay();
   if(op==='leaderboard')return openLeaderboard();
   if(op==='visitors')return openVisitors();
+  if(op==='notifications')return openNotifications();
   if(['ranking','pool','reward','revive'].includes(op)) return openInfo(op);
   if(op==='picture') return submit(op);
   if(op==='share'||op==='bind')return chooseBinding(op);
@@ -1715,7 +1885,11 @@ popup.addEventListener('close',()=>{
 });
 popup.addEventListener('submit',e=>{
   e.preventDefault();
-  submit(e.target.dataset.entry,e.target.querySelector('input').value.trim());
+  const form=e.target, op=form.dataset.entry;
+  const value=op==='notifications'
+    ? Array.from(form.querySelectorAll('input:checked'),input=>input.name).join(',')
+    : form.querySelector('input').value.trim();
+  submit(op,value);
 });
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');
@@ -1746,4 +1920,9 @@ document.addEventListener('click',async e=>{
     else modal('暂时无法打开',html`<p>${errorText(err)}</p>`);
   }
 });
+if(qqNavigation){
+  if(portrait.addEventListener)portrait.addEventListener('change',updateTitle);
+  else portrait.addListener(updateTitle);
+  updateTitle();
+}
 load().catch(()=>notice('页面未能打开，请重试或使用系统浏览器。','重新加载',location.href));
