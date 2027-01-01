@@ -1738,51 +1738,67 @@ function openNotifications(){
   if(!game.state || selectedChoice().scope!=='group'){
     return modal(title,html`<p>请先切换到已领养丛雨的群聊。</p>`);
   }
+  modal(title,html`${targetLabel()}
+    <div class="notify-hint">点文字自动保存，只改你在本群的设置。<span role="status"></span></div>
+    <div class="notifications"></div>`);
+  renderNotifications();
+}
+function renderNotifications(focus){
+  clearTimeout(visitTicker);
+  const box=popup.querySelector('.notifications');
   const settings=game.notifications;
   if(!['own','quiet','hungry','danger','complete','available'].every(k=>typeof settings?.[k]==='boolean')){
-    return modal(title,html`<p role="alert">暂时无法读取订阅设置，请刷新档案后重试。</p>${trigger('refresh','刷新档案','refresh')}`);
+    box.innerHTML=html`<p role="alert">暂时读不到你的设置，请刷新后再试。</p>
+      <button class="notify-retry" data-open="refresh">刷新档案</button>`.value;
+    return;
   }
   const once=game.once;
   const remaining=Date.parse(once?.until)-Date.now()-(offset || 0);
   const covered=settings.complete || (settings.own && once?.mine);
-  const current=remaining>0 && (once.subscribed || !covered);
-  function option(key,symbol,name,description){
-    return html`<label class="notify-option ${key}">
-      ${icon(symbol)}
-      <span><b>${name}</b><small id="hint-${key}">${description}</small></span>
-      <input type="checkbox" role="switch" name="${key}" aria-label="${name}" aria-describedby="hint-${key}" ${settings[key]?'checked':''}>
+  function option(key,symbol,name,hint,enabled=settings[key]){
+    const choice=(value,label,selected)=>html`<label>
+      <input type="radio" name="${key}" value="${value}" ${selected?'checked':''}>
+      <span>${icon('check')}${label}</span>
     </label>`;
+    return html`<div class="notify-option ${key}" role="radiogroup" aria-labelledby="name-${key}" aria-describedby="hint-${key}">
+      ${icon(symbol)}<b id="name-${key}">${name}</b>
+      <div class="notify-choices">${choice('on','开启',enabled)}${choice('off','关闭',!enabled)}</div>
+      <small id="hint-${key}">${hint}</small>
+    </div>`;
   }
-  modal(title,html`${targetLabel()}
-    ${settings.available?'':html`<p role="status" class="notify-unavailable">${icon('info')}本群暂未确认主动消息权限。可以先保存设置，权限可用后才会发送提醒。</p>`}
-    ${current?html`<div class="notify-once">
-      <button type="button" data-op="notify_once" data-value="${once.subscribed?'off':'on'},${once.until}">
-        ${icon(once.subscribed?'check':'clock')}${once.subscribed?'取消本次订阅':'这次结束提醒我'}
-      </button>
-      <small>${once.subscribed?'取消本次订阅不会更改长期设置。':'仅本次生效，结束后自动取消。'}</small>
+  box.innerHTML=html`
+    ${settings.available?'':html`<p role="status" class="notify-unavailable">${icon('info')}本群暂时不能发提醒。你可以先设置，等群里允许后再接收。</p>`}
+    ${remaining>0?html`<div class="notify-once">
+      ${covered && !once.subscribed
+        ? html`<span>${icon('check')}已开启这次的结束提醒，无需重复订阅。</span>`
+        : option('once','clock','只提醒这一次',covered?'关闭后，常规提醒仍然有效。':'这次打工或约会结束后自动关闭。',once.subscribed)}
     </div>`:''}
-    <form class="notifications" data-entry="notifications">
-      ${option('own','person','我照料时自动 @ 我','打工或约会结束时提醒发起人。丛雨饿了或濒危时提醒本群最近的照料者。')}
-      <fieldset>
-        <legend>无论谁照料，都在群里 @ 我</legend>
-        ${option('hungry','food','饿了提醒','饱腹度低于 30')}
-        ${option('danger','profile','濒危提醒',html`饱腹度低于 10 <span>且健康低于 20</span>`)}
-        ${option('complete','clock','完成提醒','打工或约会结束')}
-      </fieldset>
-      ${option('quiet','moon','夜间免打扰',html`北京时间 <span>23:00 至次日 08:00</span> <span>不 @ 我</span>`)}
-      <button class="primary" type="submit">${icon('check')}保存订阅</button>
-    </form>`);
-  if(current){
-    const box=popup.querySelector('.notify-once'),button=box.querySelector('button');
-    const hint=box.querySelector('small'),original=hint.textContent;
-    const form=popup.querySelector('form.notifications');
-    form.addEventListener('change',()=>{
-      button.disabled=Array.from(form.querySelectorAll('input')).some(input=>input.checked!==settings[input.name]);
-      hint.textContent=button.disabled?'请先保存下面的订阅更改。':original;
-    });
-    visitTicker=setTimeout(()=>box.remove(),remaining);
+    <div class="notify-list">
+      ${option('own','person','自动提醒','打工或约会结束时，提醒发起人。\n丛雨饿了或濒危时，提醒最近照料她的人。')}
+    </div>
+    <section aria-labelledby="notify-always">
+      <h3 id="notify-always">不管谁照料，都提醒我</h3>
+      <div class="notify-list">
+        ${option('hungry','food','丛雨饿了','饱腹度低于 30')}
+        ${option('danger','profile','丛雨濒危','饱腹度低于 10，且健康度低于 20')}
+        ${option('complete','clock','活动结束','打工或约会结束时在群里 @ 我')}
+      </div>
+    </section>
+    <div class="notify-list">
+      ${option('quiet','moon','夜间免打扰','北京时间 23:00 到次日 08:00 不 @ 我')}
+    </div>`.value;
+  if(remaining>0){
+    const row=box.querySelector('.notify-once');
+    visitTicker=setTimeout(()=>row.remove(),remaining);
   }
+  if(focus)box.querySelector('input[name="'+focus+'"]:checked')?.focus({preventScroll:true});
 }
+popup.addEventListener('change',e=>{
+  const input=e.target;
+  if(!input.matches('.notify-choices input') || busy)return;
+  const once=input.name==='once';
+  submit(once?'notify_once':'notify_preference',input.value+','+(once?game.once.until:input.name));
+});
 async function openAction(op,name) {
   if(op==='close')return closeDialog(popup.hasAttribute('open')?popup:main.querySelector('dialog'));
   if(op==='refresh') { if(popup.hasAttribute('open'))closeDialog(popup);return loadPlay(); }
@@ -1844,9 +1860,14 @@ async function submit(op,value='',binding) {
   const version=routeVersion;
   const choice=selectedChoice();
   const media=['picture','voice','previous','next'].includes(op);
+  const notice=op==='notify_once'||op==='notify_preference';
+  const stamp=dialogVersion;
   let operation;
   if(!media)pages.clear();
-  loadingModal(media?'正在查找':'正在处理');
+  if(notice){
+    popup.querySelector('.notify-hint [role=status]').textContent='保存中…';
+    popup.querySelectorAll('.notify-choices input').forEach(input=>input.disabled=true);
+  }else loadingModal(media?'正在查找':'正在处理');
   try {
     const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
     const target=binding?.target || game;
@@ -1854,6 +1875,16 @@ async function submit(op,value='',binding) {
     if(!media)pendingWrite=operation;
     const result=await operation;
     if(version!==routeVersion)return;
+    if(notice){
+      if(!result.notifications)throw new PanelError('请刷新档案，确认最新设置。');
+      game.notifications=result.notifications;
+      game.once=result.once;
+      if(sceneOpen(stamp)){
+        renderNotifications(op==='notify_once'?'once':value.split(',')[1]);
+        popup.querySelector('.notify-hint [role=status]').textContent='已保存';
+      }
+      return;
+    }
     if(result.number) return navigate(url('draw/'+result.number,{room:choice.room}));
     if(media) return mediaView(result);
     const scene=op==='action'?value:op==='buy'?game.goods.find(i=>i.name===value)?.category:
@@ -1868,6 +1899,7 @@ async function submit(op,value='',binding) {
     if(version!==routeVersion)return;
     if(!media && playPages.includes(section))await loadPlay(choice,{refreshing:true});
     if(version!==routeVersion)return;
+    if(notice && !sceneOpen(stamp))return;
     modal(media?'素材暂不可用':'操作提示',html`<p>${errorText(err)}</p>${media&&op!=='picture'?trigger('voice','重新搜索','search'):''}`);
   } finally {
     if(pendingWrite===operation)pendingWrite=null;
@@ -1886,10 +1918,7 @@ popup.addEventListener('close',()=>{
 popup.addEventListener('submit',e=>{
   e.preventDefault();
   const form=e.target, op=form.dataset.entry;
-  const value=op==='notifications'
-    ? Array.from(form.querySelectorAll('input:checked'),input=>input.name).join(',')
-    : form.querySelector('input').value.trim();
-  submit(op,value);
+  submit(op,form.querySelector('input').value.trim());
 });
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');
