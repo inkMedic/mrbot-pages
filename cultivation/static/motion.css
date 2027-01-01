@@ -19,7 +19,6 @@
 .spark-burst i.love{width:16px;height:15px;background:#ff8cab;clip-path:path("M8 15C5 12 0 9 0 5C0 0 5 -1 8 3C11 -1 16 0 16 5C16 9 11 12 8 15Z")}
 .chart g rect:last-child{transform-box:fill-box;transform-origin:bottom}
 @media(prefers-reduced-motion:no-preference){
-  nav a[aria-current=page] i{animation:select-page .34s var(--spring)}
   /* The forest has three depths: reflected light, pollen and drifting blossom. */
   .breeze::before,.breeze::after{content:"";position:absolute}
   .breeze::before{
@@ -67,7 +66,6 @@
   details[open] > button{animation:unfold .28s ease-out}
   .ring circle[class]{animation:trace .8s .16s cubic-bezier(.23,.74,.2,1) backwards}
   .time-window>.icon{animation:point .48s .15s var(--spring) backwards}
-  .cooldown>.icon{animation:pop .45s var(--spring)}
   .time-window,.setting-state,.media,.art[src]{animation:appear .32s ease-out}
   .loading div{overflow:hidden;position:relative;animation:none}
   .loading div::after{
@@ -112,6 +110,9 @@
   .mount.unveiled .ribbon{animation:unfold .46s .46s var(--spring) backwards}
   .summary .stars{display:inline-block;animation:star-in .62s .24s ease-out backwards}
   .summary dl{animation:unfold .42s .18s ease-out backwards}
+  .resumed :is(.art[src],.member-face img,.ring circle[class],.summary .stars,.summary dl,.mount .ribbon),
+  .resumed .mount.unveiled::after{animation:none}
+  .resumed .mount.UR.unveiled::after{animation:iridescence 6s 2s ease-in-out infinite}
   .illustration .art,.item-art,.change-profile .icon,.refresh .icon,.exit .icon,
   .task>.icon,.ticket .foil .icon,.modal-title button .icon{transition:transform .36s var(--spring)}
   .current-profile:active .change-profile .icon{transform:rotate(180deg)}
@@ -131,7 +132,6 @@
   }
 }
 @keyframes appear{from{opacity:0}}
-@keyframes select-page{from{transform:scaleX(.55);opacity:.45}}
 @keyframes leaf-in{from{transform:rotate(-24deg) scale(.75)}}
 @keyframes pop{0%{transform:scale(.64) rotate(-9deg)}60%{transform:scale(1.14) rotate(4deg)}100%{transform:none}}
 @keyframes turn{to{transform:rotate(360deg)}}

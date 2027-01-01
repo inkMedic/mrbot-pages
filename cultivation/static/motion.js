@@ -51,7 +51,7 @@ export function slide(from,marker) {
   const to=marker.getBoundingClientRect();
   if(!to.width)return;
   play(marker,[
-    {transform:`translateX(${from.left-to.left}px) scaleX(${from.width/to.width})`},
+    {transform:`translate(${from.left-to.left}px,${from.top-to.top}px) scaleX(${from.width/to.width})`},
     {transform:'none'}
   ],330,0,spring);
 }
@@ -61,16 +61,21 @@ const visibility=window.IntersectionObserver && new IntersectionObserver(entries
 });
 function forest(element) {
   grove=element;
-  const air=document.createElement('span');
-  air.className='breeze';
-  air.setAttribute('aria-hidden','true');
-  for(let i=0;i<12;i++)air.append(document.createElement(i<6?'i':'b'));
-  grove.append(air);
+  if(!grove.querySelector('.breeze')){
+    const air=document.createElement('span');
+    air.className='breeze';
+    air.setAttribute('aria-hidden','true');
+    for(let i=0;i<12;i++)air.append(document.createElement(i<6?'i':'b'));
+    grove.append(air);
+  }
   if(visibility)visibility.observe(grove);
   else grove.classList.add('in-view');
 }
 
-export function reset() {
+export function reset(leaving) {
+  if(leaving)for(const animation of running){
+    if(leaving.contains(animation.effect?.target))animation.cancel();
+  }
   rows?.disconnect();
   visibility?.disconnect();
   grove=null;
@@ -101,12 +106,26 @@ function measures(root,previous) {
   }
 }
 
-export function view(root,previous) {
+// Switching tabs moves a single surface. Keep the longer, staggered entrance
+// for the initial visit and never replay it on a restored subtree.
+export function resume(root,direction) {
   reset();
   const scene=root.querySelector('.grove');
   if(scene)forest(scene);
+  const frame=root.querySelector('.mount.unveiled');
+  if(frame && visibility)visibility.observe(frame);
+  const card=root.querySelector('.mount .art');
+  if(card?.complete && card.naturalWidth)unveil(card);
+  if(direction)play(root,[
+    {opacity:.58,transform:`translate3d(${direction*12}px,0,0)`},
+    {opacity:1,transform:'none'}
+  ],230);
+}
+
+export function view(root,previous,direction=0) {
+  resume(root,previous?0:direction);
   if(reduce.matches)return;
-  if(!previous){
+  if(!previous && !direction){
     reveal(root.querySelectorAll('.profile-picker,.grove,.wallet,.market section,.extras section,.sheet,.showcase'));
     reveal(root.querySelectorAll('.hero-content > *'),0,65);
     reveal(root.querySelectorAll('.meters>div,.shortcuts button'),0,115);
@@ -114,8 +133,6 @@ export function view(root,previous) {
     list(root.querySelector('.grid,.tasks,.goods'));
   }
   measures(root,previous);
-  const card=root.querySelector('.mount .art');
-  if(card?.complete && card.naturalWidth)unveil(card);
 }
 
 function unveil(card) {

@@ -15,21 +15,33 @@ const main = document.querySelector('main');
 // Motion is optional. A stale WebView cache or a partial static upload must
 // never prevent signing in, reading profiles or submitting an action.
 let motion;
-import('./motion.js?v=20261231-8').then(module=>{
+import('./motion.js?v=20261231-12').then(module=>{
   motion=module;
   if(main.getAttribute('aria-busy')==='false')motion.view(main);
 }).catch(()=>{});
 const nav = document.querySelector('nav');
 const exit = document.querySelector('header form');
-const params = new URLSearchParams(location.search);
-const path = external ? params.get('pagePath') || '' : location.pathname.slice(home.length).replace(/\/$/, '');
-const section = path.startsWith('draw/') ? 'draw' : path || 'album';
-const query = new URLSearchParams();
-let activeRoom = params.get('room') || '';
-for (const key of ['month', 'level', 'page']) {
-  if (params.has(key)) query.set(key, params.get(key));
+const tabOrder = ['profile','shop','album','stats','more'];
+const pages = new Map();
+const reuseMs = 60_000;
+let path, section, query, activeRoom, routeVersion=0, direction=0;
+
+function pagePath(target) {
+  if(target.origin!==location.origin)return null;
+  if(external ? target.pathname!==home : !target.pathname.startsWith(home))return null;
+  const page=external ? target.searchParams.get('pagePath') || '' : target.pathname.slice(home.length).replace(/\/$/,'');
+  return ['', 'stats', 'profile', 'shop', 'more'].includes(page) || /^draw\/[0-9]{1,19}$/.test(page) ? page : null;
 }
-if (activeRoom) query.set('room', activeRoom);
+function readRoute(target) {
+  path=pagePath(target);
+  section=path.startsWith('draw/')?'draw':path || 'album';
+  query=new URLSearchParams();
+  for(const key of ['month','level','page','room']){
+    if(target.searchParams.has(key))query.set(key,target.searchParams.get(key));
+  }
+  activeRoom=query.get('room') || '';
+  if(!activeRoom)query.delete('room');
+}
 
 // Only markup from this module can be inserted as HTML. Server fields are text.
 class Markup {
@@ -61,20 +73,21 @@ const stars = c => c.stars>=0 && c.stars<=8
 const art = (c, framed=false) => c.art
   ? html`<img class="art" loading="lazy" ${external?"data-art":"src"}="${backend}art/${c.level.toLowerCase()}${c.variant}.webp${framed?'?frame=1':''}" alt="${c.title || c.level} 卡面">`
   : html`<span class="missing">暂无卡面</span>`;
-// Keep the original framed download separate. NY artwork already includes its own print.
+const cardSeals = new Map([
+  ['SR', html`<svg class="sr-seal" viewBox="0 0 416 426" role="img" aria-label="SR"><use href="#sr-seal"/></svg>`],
+  ['UR', html`<svg class="ur-seal" viewBox="0 0 140 140" role="img" aria-label="UR"><use href="#ur-seal"/></svg>`],
+]);
+// The framed preview is separate. NY artwork already includes its own print.
 function cardFace(c, size) {
   const framed=c.art && c.level!=='NY';
-  const ur=framed && c.level==='UR';
-  const grade=ur
-    ? html`<svg class="ur-seal" viewBox="0 0 140 140" role="img" aria-label="UR"><use href="#ur-seal"/></svg>`
-    : html`<b class="ribbon">${c.level}</b>`;
+  const seal=framed && cardSeals.get(c.level);
   return html`<span class="${size} ${c.level} ${framed?'framed':''}">
     <span class="card-print">
       ${art(c)}
-      ${size==='illustration'?html`<span class="foil">${stars(c)}${!ur?icon('zoom'):''}</span>`:''}
-      ${ur || (size!=='mini' && c.level!=='NY')?grade:''}
+      ${size==='illustration'?html`<span class="foil">${stars(c)}${seal?'':icon('zoom')}</span>`:''}
+      ${seal || (size!=='mini' && c.level!=='NY'?html`<b class="ribbon">${c.level}</b>`:'')}
     </span>
-    ${ur && size==='mount'?html`<span class="glints" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`:''}
+    ${framed && c.level==='UR' && size==='mount'?html`<span class="glints" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`:''}
   </span>`;
 }
 // Match the low-stat warnings in the QQ status card. A need for care
@@ -99,7 +112,7 @@ function pose(p) {
 const standee = p => new URL('stand-'+pose(p)+'.webp',import.meta.url).href;
 const character = p => html`<img class="character" src="${standee(p)}" alt="">`;
 // On a partial static deployment fall back to the original authenticated image.
-main.addEventListener('error',e=>{
+document.addEventListener('error',e=>{
   const img=e.target;
   if(!img.matches?.('img.character') || img.dataset.art)return;
   img.dataset.art=backend+'art/c-image145.png';
@@ -147,6 +160,10 @@ function showViewer(data) {
   const nickname=data?.nickname || '未知成员';
   const portrait=data?.avatar==='art/avatar.jpg';
   if(viewer?.nickname===nickname && viewer.portrait===portrait && (viewer.pending || viewer.src || !portrait))return;
+  if(viewer && viewer.nickname!==nickname){
+    pages.clear();
+    knownNames.clear();
+  }
   viewer={nickname,portrait,pending:portrait,src:null};
   account.hidden=false;
   account.setAttribute('aria-busy','false');
@@ -157,19 +174,31 @@ function showViewer(data) {
 
 function navigation(month) {
   document.querySelector('.brand').href=url('');
-  if(nav.childElementCount){
-    for(const link of nav.children){
-      const key=link.dataset.page;
-      link.href=url(key==='album'?'':key,month && ['album','stats'].includes(key)?{month}:{});
-    }
-    return;
+  if(!nav.childElementCount){
+    nav.innerHTML=tabOrder.map(key=>html`<a data-page="${key}" aria-label="${titles[key]}">
+      <i><span class="nav-marker"></span>${icon(key)}</i><span>${({album:"卡册",stats:"统计"})[key] || titles[key]}</span></a>`.value).join('');
   }
-  nav.innerHTML = ['profile','shop','album','stats','more'].map(key => {
-    const active = key === section || (key === 'album' && section === 'draw');
-    const href = url(key === 'album' ? '' : key, month && ['album','stats'].includes(key) ? {month} : {});
-    return html`<a data-page="${key}" href="${href}" aria-current="${selected(active)}" aria-label="${titles[key]}">
-      <i>${icon(key)}</i><span>${({album:"卡册",stats:"统计"})[key] || titles[key]}</span></a>`.value;
-  }).join('');
+  const active=section==='draw'?'album':section;
+  const before=nav.querySelector('[aria-current=page]');
+  const from=before && before.dataset.page!==active && before.querySelector('.nav-marker').getBoundingClientRect();
+  for(const link of nav.children){
+    const key=link.dataset.page;
+    const saved=pages.get(key);
+    let fields={};
+    if(key==='album' || key==='stats'){
+      // An automatically chosen play profile must not narrow an all-records album.
+      if(saved && (saved.room===activeRoom || !saved.room && playPages.includes(section)) &&
+         (!month || month===saved.data.month)){
+        fields=new URLSearchParams(saved.query);
+        fields.set('room',saved.room);
+      } else if(month)fields={month};
+    } else if(!activeRoom && saved && saved.data.key===lastChoice()){
+      fields.room=saved.room;
+    }
+    link.href=url(key==='album'?'':key,fields);
+    link.setAttribute('aria-current',selected(key===active));
+  }
+  if(from)motion?.slide(from,nav.querySelector('[aria-current=page] .nav-marker'));
 }
 
 const monthLabel = month => month.slice(0,4)+' 年 '+Number(month.slice(5))+' 月';
@@ -186,7 +215,7 @@ function header(data) {
     </div>`.value;
     const picker = context.querySelector('input');
     picker.addEventListener('change', () => {
-      if (picker.value && picker.validity.valid) location.assign(url(tab,{month:picker.value,level}));
+      if (picker.value && picker.validity.valid) navigate(url(tab,{month:picker.value,level}));
     });
     picker.addEventListener('click', () => {
       try { picker.showPicker?.(); } catch { /* The native input still works. */ }
@@ -195,7 +224,7 @@ function header(data) {
     const fields = query.has('month') ? new URLSearchParams(query) : new URLSearchParams({month:data.day.slice(0,7)});
     if(!fields.has('room'))fields.set('room',activeRoom);
     const back = url('',fields);
-    context.innerHTML = html`<a class="back" href="${back}">${icon('prev')}返回卡册</a>`.value;
+    context.innerHTML = html`<a class="back" href="${back}">${icon('prev')}${data.self===false?'我的卡册':'返回卡册'}</a>`.value;
   }
 }
 
@@ -247,14 +276,14 @@ function distribution({counts,month,total,levels}) {
   </section>`;
 }
 
-function cardGrid({cards,month,level,page}) {
+function cardGrid({cards,month,level,page},room=activeRoom) {
   return html`<div class="grid">${cards.map(c => html`
-    <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page})}">
+    <a class="ticket ${c.level}" href="${url('draw/'+c.number, {month,level,page,room})}">
       ${cardFace(c,'illustration')}
       <div class="caption">
         <div><b>${c.title || '旧版卡片'}</b><small>${c.day.slice(5).replace('-', '/')}</small></div>
         <span class="serial">${serial(c)}</span>
-        ${!activeRoom ? html`<span class="card-source"><span>${cardSource(c)}</span></span>` : ''}
+        ${!room ? html`<span class="card-source"><span>${cardSource(c)}</span></span>` : ''}
       </div>
     </a>`)}</div>`;
 }
@@ -308,19 +337,21 @@ function bindEarlier(data) {
         const args=new URLSearchParams({month,level});
         if(room)args.set('room',room);
         const page=await request('album?'+args);
-        if(!section.isConnected || activeRoom!==room)return;
+        if(!section.isConnected && !pages.get('album')?.root.contains(section))return;
         if(page.month!==month || page.level!==level || !(page.previous<month))throw new Error();
         const label=monthLabel(month);
         if(page.cards.length) {
           const block=document.createElement('section');
           block.className='past-month';
           block.innerHTML=html`<h2>${icon('calendar')}${label}
-            <a href="${url('',{month,level})}">${page.pages>1?'全部 '+page.matches+' 张':'查看当月'}${icon('next')}</a>
-          </h2>${cardGrid(page)}`.value;
+            <a href="${url('',{month,level,room})}">${page.pages>1?'全部 '+page.matches+' 张':'查看当月'}${icon('next')}</a>
+          </h2>${cardGrid(page,room)}`.value;
           section.insertBefore(block,status);
-          loadArt(block);
-          fillGroupNames();
-          motion?.reveal(block.querySelectorAll('.ticket'));
+          if(section.isConnected){
+            loadArt(block);
+            fillGroupNames();
+            motion?.reveal(block.querySelectorAll('.ticket'));
+          }
           found=true;
           month=page.previous;
           break;
@@ -420,14 +451,24 @@ async function fillGroupNames() {
           el.setAttribute('aria-busy','false');
         }
       }
-      const search=switcher.querySelector('input');
-      if(search?.value)search.oninput?.();
+      for(const search of document.querySelectorAll('.profile-search input')){
+        if(search.value)search.oninput?.();
+      }
     }
   } finally { naming=false; }
 }
 function cardSource(c) {
   const personal=c.scope==='c2c';
   return html`<span class="source-kind">${personal?'个人':'群聊'}</span><bdi>${personal?c.bot:groupLabel(c)}</bdi>`;
+}
+
+function cardActions(preview=false) {
+  return html`<div class="card-actions">
+    ${preview?html`<button data-open="close">${icon('close')}关闭</button>`
+      :html`<button class="original">${icon('zoom')}查看原卡</button>`}
+    <button class="download-art">${icon('download')}<span>下载原图</span></button>
+    <span class="download-error" role="alert"></span>
+  </div>`;
 }
 
 function draw(c) {
@@ -444,10 +485,10 @@ function draw(c) {
         </g>
       </svg>`:''}
       ${cardFace(c,'mount')}
-      ${c.art?html`<button class="original">${icon('zoom')}查看原卡</button>`:''}
+      ${c.art?cardActions():''}
     </section>
     <section class="sheet summary">
-      <h2>${icon('album')}抽卡详情</h2>
+      <h2>${icon('album')}${c.self===false?'群友的卡片':'抽卡详情'}</h2>
       <div class="title"><strong>${c.title || c.level}</strong> ${stars(c)}</div>
       <span class="serial">${serial(c)}</span>
       <dl>
@@ -463,18 +504,21 @@ function draw(c) {
     </article>`:html`<article class="sheet legacy-note">
       ${chibi('night')}<p>很抱歉，旧版没有记录卡片详情噢...</p>
     </article>`}
-    ${c.art?html`<dialog aria-label="原卡卡面">${art(c,true)}<button class="primary" data-open="close">关闭</button></dialog>`:''}
+    ${c.art?html`<dialog aria-label="原卡卡面">${art(c,true)}${cardActions(true)}</dialog>`:''}
   </div>`;
 }
 
 function show(markup,previous) {
-  main.innerHTML = markup.value;
+  const root=document.createElement('div');
+  root.innerHTML=markup.value;
+  main.replaceChildren(root);
   fillGroupNames();
   loadArt(main);
   main.setAttribute('aria-busy', 'false');
-  motion?.view(main,previous);
+  motion?.view(main,previous,direction);
 }
 function notice(message, label, target) {
+  if(context.querySelector('.context-loading'))context.replaceChildren();
   if(!viewer)account.hidden=true;
   show(html`<section class="sheet empty"><h2>丛雨丸</h2><p>${message}</p>
     <a class="primary" href="${target}">${label}</a></section>`);
@@ -490,9 +534,9 @@ function errorText(err) {
   return err instanceof PanelError ? err.message : '页面数据不完整，请刷新后重试。';
 }
 // Keep requests bounded even on WebViews without AbortSignal.timeout.
-async function apiFetch(endpoint, init={}, read=r=>r) {
+async function apiFetch(endpoint, init={}, read=r=>r, timeout=20000) {
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),20000);
+  const timer=setTimeout(()=>controller.abort(),timeout);
   try {
     const options={cache:'no-store',...init,signal:controller.signal};
     if(external) {
@@ -504,13 +548,15 @@ async function apiFetch(endpoint, init={}, read=r=>r) {
   }
 }
 
+const pendingArt=new WeakSet();
 function loadArt(root) {
-  if(external) root.querySelectorAll('img[data-art]').forEach(fetchArt);
+  if(external) root.querySelectorAll('img[data-art]:not([src])').forEach(fetchArt);
 }
 
 async function fetchArt(img) {
   const path = img.dataset.art;
-  if(!path.startsWith(backend+'art/')) return;
+  if(!path.startsWith(backend+'art/') || pendingArt.has(img)) return;
+  pendingArt.add(img);
   try {
     const blob=await apiFetch(path.slice(backend.length),{},r=>{
       if(!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error();
@@ -522,6 +568,51 @@ async function fetchArt(img) {
     img.src=url;
   } catch {
     if(!img.classList.contains('character'))img.alt='暂时无法加载卡面';
+  } finally {
+    pendingArt.delete(img);
+  }
+}
+
+async function downloadOriginal(detail,card) {
+  const buttons=detail.querySelectorAll('.download-art');
+  if(buttons[0].disabled)return;
+  const version=routeVersion;
+  function pending(active) {
+    for(const button of buttons){
+      button.disabled=active;
+      button.querySelector('span').textContent=active?'正在下载':'下载原图';
+    }
+  }
+  pending(true);
+  detail.querySelectorAll('.download-error').forEach(el=>{el.textContent='';});
+  try {
+    // Use the standalone site's credentialed API and allow for multi-megabyte originals.
+    const blob=await apiFetch('api/draw/'+card.number+'/original',{},response=>{
+      if(response.status===401)throw new PanelError('登录已失效，请刷新页面后重新登录。');
+      if([403,404].includes(response.status))throw new PanelError('无法获取原图，请刷新页面确认卡片是否仍可查看。');
+      if(!response.ok)throw new Error();
+      return response.blob();
+    },60000);
+    if(version!==routeVersion || !detail.isConnected)return;
+    if(!blob.size || !['image/png','image/jpeg'].includes(blob.type))throw new Error();
+    const link=document.createElement('a');
+    const url=URL.createObjectURL(blob);
+    link.href=url;
+    link.download=card.level+card.variant+(blob.type==='image/jpeg'?'.jpg':'.png');
+    try {
+      document.body.append(link);
+      link.click();
+    } finally {
+      link.remove();
+      // Allow the browser to start reading the file before releasing it.
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }
+  } catch(err) {
+    if(version!==routeVersion || !detail.isConnected)return;
+    const error=detail.querySelector('dialog[open] .download-error') || detail.querySelector('.download-error');
+    error.textContent=err instanceof PanelError?err.message:'原图下载失败，请稍后重试。';
+  } finally {
+    pending(false);
   }
 }
 
@@ -553,8 +644,115 @@ async function connect(){
   // A new tab can reuse the HttpOnly cookie. Only an API 401 should start OAuth.
 }
 
+// Keep at most one live subtree per tab and one card, only in this document.
+// Query defaults are equivalent to the explicit fields on a card's back link.
+function rememberPage(data) {
+  // Recheck current group membership whenever a shared card is opened again.
+  if(section==='draw' && data.self===false)return;
+  if(playPages.includes(section)){
+    for(const key of playPages){
+      const saved=pages.get(key);
+      if(saved?.room===activeRoom && (saved.data.key!==data.key || saved.data.revision!==data.revision ||
+         saved.data.manager!==data.manager || ['coin','status','level','action','until'].some(
+           field=>saved.data.state?.[field]!==data.state?.[field])))pages.delete(key);
+    }
+  }
+  pages.set(section,{path,room:activeRoom,query:new URLSearchParams(query),data,offset,
+    root:main.firstElementChild,scroll:0,loaded:Date.now()});
+}
+function canResume(saved) {
+  if(!saved || saved.path!==path || saved.room!==activeRoom || Date.now()-saved.loaded>reuseMs)return false;
+  if(playPages.includes(section))return true;
+  if(section==='draw')return saved.query.toString()===query.toString();
+  const {month,level,page}=saved.data;
+  return (query.get('month') || saved.data.today)===month &&
+    (query.get('level') || '')===(level || '') && (query.get('page') ?? '1')===String(page || 1);
+}
+function resumePage(saved) {
+  const {data,root}=saved;
+  offset=saved.offset;
+  if(playPages.includes(section)){
+    game=data;
+    rememberChoice(selectedChoice());
+  } else {
+    header(data);
+    if(activeRoom && data.choices)rememberChoice(data.choices.find(c=>c.room===activeRoom));
+  }
+  // Optional media and group labels may have finished while the DOM was detached.
+  if(!viewer.pending)root.querySelectorAll('.viewer-face.pending').forEach(el=>{el.outerHTML=myFace().value;});
+  for(const el of root.querySelectorAll('[data-group-name]')){
+    if(knownNames.has(el.dataset.groupName))el.replaceWith(knownNames.get(el.dataset.groupName));
+  }
+  root.classList.add('resumed');
+  main.replaceChildren(root);
+  main.setAttribute('aria-busy','false');
+  fillGroupNames();
+  loadArt(root);
+  trackActivity(section==='profile'?data.state:data.companion,offset);
+  const feed=section==='shop' && location.hash==='#feed';
+  if(feed && category!=='食物'){
+    category='食物';
+    const button=root.querySelector('[data-tab="食物"]');
+    if(button){
+      selectTab(button);
+      root.querySelector('.goods').innerHTML=escape(itemButtons());
+    }
+  }
+  window.scrollTo(0,feed?0:saved.scroll);
+  motion?.resume?.(main,direction);
+}
+
+function navigate(href) {
+  const target=new URL(href,location.href);
+  if(pagePath(target)===null)return location.assign(target.href);
+  if(target.href!==location.href)history.pushState(null,'',target.href);
+  visit(target);
+}
+function followLink(event) {
+  const link=event.target.closest('a[href]');
+  if(!link || event.defaultPrevented || event.button!==0 || event.ctrlKey || event.metaKey ||
+     event.shiftKey || event.altKey || link.target || link.hasAttribute('download'))return;
+  const target=new URL(link.href);
+  if(pagePath(target)===null || target.searchParams.has('auth') || target.hash)return;
+  event.preventDefault();
+  if(link.dataset.page===section)return;
+  navigate(target.href);
+}
+function visit(target) {
+  if(pagePath(target)===null || target.searchParams.has('auth'))return location.reload();
+  const leaving=pages.get(section);
+  if(leaving?.root.isConnected)leaving.scroll=window.scrollY;
+  dialogVersion++;
+  popup.querySelector('audio')?.pause();
+  for(const dialog of document.querySelectorAll('dialog[open]'))closeDialog(dialog);
+  clearTimeout(ticker);
+  motion?.reset(main);
+  const from=section;
+  readRoute(target);
+  direction=section==='draw'?1:from==='draw'?-1:Math.sign(tabOrder.indexOf(section)-tabOrder.indexOf(from)) || 1;
+  routeVersion++;
+  busy=false;
+  game=null;
+  context.replaceChildren();
+  updateTitle();
+  const saved=pages.get(section);
+  if(canResume(saved)){
+    navigation(saved.data.month || saved.data.day?.slice(0,7));
+    return resumePage(saved);
+  }
+  pages.delete(section);
+  if(section==='shop' && target.hash==='#feed')category='食物';
+  loadingPage();
+  window.scrollTo(0,0);
+  loadPage();
+}
+function updateTitle() {
+  document.title='丛雨丸'+(section==='album'?'卡册':titles[section]);
+  document.querySelector('#page-title').textContent=playPages.includes(section)?titles[section]:'';
+}
 async function load() {
-  const auth = params.get('auth');
+  const target=new URL(location.href);
+  const auth = target.searchParams.get('auth');
   if (auth==='logout') forgetChoice();
   if (Object.prototype.hasOwnProperty.call(notices, auth)) {
     exit.hidden = nav.hidden = true;
@@ -563,12 +761,12 @@ async function load() {
     notice(notices[auth], '重新登录', retry.href);
     return;
   }
-  if (!['','stats','profile','shop','more'].includes(path) && !/^draw\/[0-9]{1,19}$/.test(path)) {
+  if (pagePath(target)===null) {
     notice('无法打开这个页面。', '返回卡册', home);
     return;
   }
-  document.title = '丛雨丸' + (section==='album'?'卡册':titles[section]);
-  if(playPages.includes(section))document.querySelector('#page-title').textContent=titles[section];
+  readRoute(target);
+  updateTitle();
   loadingPage();
   if(external) {
     try {
@@ -578,12 +776,25 @@ async function load() {
       return;
     }
   }
+  if('scrollRestoration' in history)history.scrollRestoration='manual';
+  document.addEventListener('click',followLink);
+  window.addEventListener('popstate',()=>visit(new URL(location.href)));
+  return loadPage();
+}
+async function loadPage() {
   navigation(query.get('month'));
-  if (playPages.includes(path)) return loadPlay();
+  const version=routeVersion;
+  // Browser history can move even while a confirmation dialog is submitting.
+  // Read the destination after settlement, without repeating the operation.
+  if(pendingWrite){
+    await pendingWrite.catch(()=>{});
+    if(version!==routeVersion)return;
+  }
+  if (playPages.includes(path)) return loadPlay(undefined,{entering:true});
   try {
     const data = await request((path || 'album') + '?' + query);
+    if(version!==routeVersion)return;
     showViewer(data.viewer);
-    navigation(data.month || data.day?.slice(0,7));
     header(data);
     const content={album, stats, draw}[section](data);
     if(section!=='draw'){
@@ -592,17 +803,25 @@ async function load() {
       if(activeRoom && !current)throw new PanelError('当前档案已失效，请重新选择。',403);
       if(current)rememberChoice(current);
       show(html`${chooser(current || null)}${content}`);
-      if(section==='album')bindEarlier(data);
-      trackActivity(data.companion, Date.parse(data.serverTime)-Date.now());
+      offset=Date.parse(data.serverTime)-Date.now();
+      trackActivity(data.companion,offset);
       bindChoice(main,choices,choice=>{
         const next=new URLSearchParams(query);
         next.delete('page');
         next.set('room',choice?.room || '');
-        loadingPage();
-        location.assign(url(path,next));
+        navigate(url(path,next));
       });
     } else show(content);
-    document.querySelector('.original')?.addEventListener('click', () => openDialog(document.querySelector('.detail dialog')));
+    rememberPage(data);
+    navigation(data.month || data.day?.slice(0,7));
+    if(section==='album')bindEarlier(data);
+    if(section==='draw' && data.art){
+      const detail=main.querySelector('.detail');
+      detail.querySelector('.original').onclick=()=>openDialog(detail.querySelector('dialog'));
+      for(const button of detail.querySelectorAll('.download-art')){
+        button.onclick=()=>downloadOriginal(detail,data);
+      }
+    }
     document.querySelector('.lookup')?.addEventListener('submit', e => {
       e.preventDefault();
       const input = e.currentTarget.elements.number;
@@ -613,9 +832,11 @@ async function load() {
         input.oninput = () => input.setCustomValidity('');
         return;
       }
-      location.assign(url('draw/'+number,query));
+      navigate(url('draw/'+number,query));
     });
   } catch(err) {
+    if(version!==routeVersion)return;
+    if(err.status===403)pages.clear();
     const back = [400,404].includes(err.status) || (activeRoom && err.status===403);
     notice(errorText(err), back ? '返回全部卡册' : '重新加载', back ? home : location.href);
   }
@@ -641,6 +862,9 @@ const switcher = document.querySelector('#switcher');
 function loadingPage() {
   clearTimeout(ticker);
   motion?.reset();
+  if(section==='album' || section==='stats' || section==='draw'){
+    context.innerHTML=html`<div class="context-loading ${section}" aria-hidden="true"></div>`.value;
+  }
   main.setAttribute('aria-busy','true');
   main.innerHTML=html`<div class="loading ${section}" role="status" aria-label="正在加载">
     ${section==='draw'?'':html`<div class="loading-scope"></div>`}
@@ -673,13 +897,15 @@ function closeDialog(dialog) {
 const metrics = {health:['健康','heart'], satiety:['饱腹','food'], vitality:['元气','energy'],
                  favor:['好感度','profile'], coin:['金币','coin']};
 const tabs = {interact:['互动','heart'], work:['打工','work'], feed:['喂食','food'], date:['约会','leaf']};
+const relationNames = [null,'路人','友人','恋人','爱人','爱人'];
+const relationBadge = level => relationNames[level]?html`<span class="level">${relationNames[level]}</span>`:'';
 const playPages = ['profile','shop','more'];
 const storeKey = 'cv-choice';
 const cost = n => html`<span class="money">${icon('coin')}${BigInt(n).toLocaleString('zh-CN')}</span>`;
 const signed = n => Number(n)>0 ? '+' + n : String(n);
 const trigger = (name,label,symbol) => html`<button data-open="${name}">${icon(symbol)}${label}</button>`;
 const command = (op,label,value='') => html`<button class="primary" data-op="${op}" data-value="${value}">${label}</button>`;
-let game, group = 'interact', category = location.hash==='#feed'?'食物':'全部', busy = false, offset = 0, ticker;
+let game, group = 'interact', category = location.hash==='#feed'?'食物':'全部', busy = false, pendingWrite, offset = 0, ticker;
 let cursor = '', dialogVersion = 0;
 function buttonGroup(options, active) {
   return html`<div class="segments">${Object.entries(options).map(([key,[label,symbol]]) =>
@@ -730,6 +956,8 @@ function chooser(current=selectedChoice()) {
         <b>${profileName(current)}</b></span>
       <span class="change-profile">切换档案${icon('down')}</span>
     </button>
+    ${section==='profile' && game.state && game.state.status!=='locked'?html`
+      <button class="visitor-link" aria-label="最近访客" data-open="visitors">${icon('people')}<span>最近访客</span></button>`:''}
     ${playPages.includes(section)?html`<button class="refresh" aria-label="刷新档案" data-open="refresh">${icon('refresh')}</button>`:''}
   </section>`;
 }
@@ -750,7 +978,7 @@ function profileRow(choices,indices,current) {
   const index=selected?active:indices[0];
   const c=choices[index];
   const shared=indices.length>1;
-  const subtitle=html`<small>${c.level!=null?html`<span class="level">Lv. ${c.level}</span>`:''}
+  const subtitle=html`<small>${relationBadge(c.level)}
     <bdi>${c.bot}</bdi>${shared?html`<span class="linked-count" aria-label="${indices.length} 个关联会话">${icon('link')}${indices.length}</span>`:''}</small>`;
   const body=html`${profileMark(c)}
     <span class="profile-copy"><b>${profileName(c)}</b>${subtitle}</span>
@@ -817,27 +1045,44 @@ function meters(p) {
     html`<div class="${k}"><span>${icon(metrics[k][1])}${metrics[k][0]}</span><strong>${p[k]}</strong>
       ${progress(p[k], k==='satiety'?200:100, metrics[k][0])}</div>`)}</section>`;
 }
-function presence(p) {
+function presence(p,activity) {
   if(p.status!=='active')return html`<div class="presence">${icon('moon')}${p.status==='dead'?'等待复活':'已停用'}</div>`;
   const care = {sick:['heart','身体不适'], hungry:['food','肚子饿了'], tired:['energy','有点累了']}[condition(p)];
-  if(care)return html`<div class="presence care">${icon(care[0])}${care[1]}</div>`;
-  return html`<div class="presence"><i></i>${p.action || '空闲中'}</div>`;
+  const warning=care?html`<div class="presence care">${icon(care[0])}${care[1]}</div>`:'';
+  if(!p.action && !p.until)return warning || html`<div class="presence"><i></i>空闲中</div>`;
+  if(!activity && !p.until)return warning;
+  return html`<div class="presence">
+    ${activity?html`<i></i><span>${activity}</span>`:''}
+    ${p.until?html`<span class="remaining">${icon('clock')}<time role="timer" aria-live="off"></time></span>`:''}
+  </div>${warning}`;
+}
+function companionHeading(p) {
+  // Job titles and destinations are nouns. Keep the activity verb in the badge.
+  const task=p.status==='active' && p.action;
+  const activity=p.activity==='date'?'约会中':p.activity==='work' && task!=='搬砖'?'打工中':'';
+  const title=task ? activity?task:task+'中' : '丛雨';
+  return html`<div class="companion-status">
+      <small class="companion-level">${relationNames[p.level]}</small>${presence(p,activity)}
+    </div>
+    <h2 data-length="${title.length}"><span>${title}</span></h2>`;
+}
+function companionCard(p,guest=false) {
+  return html`<section class="grove companion">${character(p)}
+      <div class="hero-content">
+        <div class="companion-heading">${companionHeading(p)}</div>
+        <div class="affection">${icon('heart')}好感度 <b>${p.favor}</b></div>
+        ${!guest && p.status==='active'?html`<div class="greetings">${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}</div>`:''}
+      </div>
+    </section>`;
 }
 function dashboard(p) {
   return html`<div class="dashboard">
-    <section class="grove companion">${character(p)}
-      <div class="hero-content">
-        ${presence(p)}
-        <h2>丛雨 <small>Lv. ${p.level}</small></h2>
-        <div class="affection">${icon('heart')}好感度 <b>${p.favor}</b></div>
-        ${p.status==='active'?html`<div class="greetings">${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}</div>`:''}
-      </div>
-    </section>
+    ${companionCard(p)}
     <aside>
       <div class="wallet"><span>${icon('coin')}金币 <b>${BigInt(p.coin).toLocaleString('zh-CN')}</b></span>
         <a href="${url('shop')}">${icon('shop')}商店${icon('next')}</a></div>
       ${meters(p)}
-      <div class="shortcuts">${trigger('draw','今日抽卡','spark')}${trigger('pool','卡池','cards')}${trigger('ranking','贡献榜','trophy')}</div>
+      <div class="shortcuts">${trigger('draw','今日抽卡','spark')}${trigger('pool','卡池','cards')}${trigger('ranking','贡献榜','chart')}${trigger('leaderboard','全服榜','trophy')}</div>
     </aside>
   </div>`;
 }
@@ -848,7 +1093,7 @@ function needProfile() {
     ${dead?html`<p>载入存档可恢复到 ${game.state.checkpoint} 好感度。金币会保留。</p>
       <div class="choices">${trigger('checkpoint','载入存档','book')}${game.state.level===1?trigger('readopt','重新领养','refresh'):''}${trigger('revive','广告复活','heart')}</div>`
     :!game.state?html`<p>在「${chosen()}」领养丛雨，开始互动、打工和约会。</p>
-      <div class="choices">${trigger('start','开始养成','heart')}${game.manager?trigger('bind','使用绑定码','link'):''}${trigger('draw','今日抽卡','cards')}</div>`:''}
+      <div class="choices">${trigger('start','开始养成','heart')}${game.manager?trigger('bind','绑定已有档案','link'):''}${trigger('draw','今日抽卡','cards')}</div>`:''}
     </section>`;
 }
 function effects(data, detailed=false) {
@@ -882,15 +1127,13 @@ function chibi(name, extra='') {
   return tile ? html`<span aria-hidden="true" class="chibi ${tile} ${extra}"></span>` : '';
 }
 function taskList() {
-  const p=game.state;
   return html`<div class="section-title"><h2>日常安排</h2>${buttonGroup(tabs, group)}</div>
-    ${p.until?html`<div class="cooldown">${icon('clock')}${p.action} <time></time></div>`:''}
     <div class="tasks">${taskButtons()}</div>`;
 }
 function taskButtons(){
   const p=game.state;
   return game.actions.filter(a=>a.kind===group).map(a => {
-      const lock = a.kind==='date' && p.level<4 ? 'Lv. 4 解锁' :
+      const lock = a.kind==='date' && p.level<4 ? '成为爱人后解锁' :
         a.required && Number(p.favor)<a.required ? '需要 '+a.required+' 好感度' : '';
       return html`<button data-open="action" data-name="${a.name}" class="task" ${lock?'disabled':''}>
         ${chibi(a.name)}
@@ -930,10 +1173,11 @@ function more() {
         ${chibi('玩耍')}
         <div>${trigger('picture','表情包','album')}${trigger('voice','丛雨语录','music')}</div></section>
       <section><h2>每日陪伴</h2>${p?.status==='active'?html`${trigger('morning','早安','sun')}${trigger('night','晚安','moon')}`:''}
-        ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','trophy'):''}</section>
+        ${p?trigger('draw','今日抽卡','spark'):''}${trigger('pool','卡池','cards')}${p?trigger('ranking','贡献榜','chart'):''}
+        ${trigger('leaderboard','全服排行榜','trophy')}${p && p.status!=='locked'?trigger('visitors','最近访客','people'):''}</section>
       <section><h2>养成管理</h2>
-        ${!game.manager?html`<p>群主和管理员可以管理该群的档案。</p>`:p?html`
-          ${trigger('code','获取绑定码','link')}${trigger('bind','使用绑定码','link')}
+        ${!game.manager?html`<p>仅群主和 QQ 管理员可管理本群档案。</p>`:p?.status==='active'?html`
+          ${trigger('share','绑定群聊','people')}${trigger('bind','改用其他档案','link')}
           ${trigger('phone','绑定手机号','profile')}
           <button data-open="recall">${icon('clock')}自动撤回<span class="setting-state" data-enabled="${p.autoDelete}">${p.autoDelete?'已开启':'已关闭'}</span></button>
           ${trigger('unbind','解除绑定','close')}`:''}
@@ -949,32 +1193,40 @@ function renderPlay(previous) {
   if(section==='profile')trackActivity(p,offset);
 }
 
-function trackActivity(p,clockOffset) {
-  clearTimeout(ticker);
+let visitTicker;
+function trackActivity(p,clockOffset,root=main) {
+  clearTimeout(root===main?ticker:visitTicker);
   if(p?.status!=='active' || !p.until)return;
   const end = Date.parse(p.until)-(clockOffset || 0);
-  const time = main.querySelector('.cooldown time');
+  const heading=root.querySelector('.companion-heading');
+  const time=heading?.querySelector('time');
   function tick() {
     const left=end-Date.now();
     if(left>0){
-      const seconds=Math.ceil(left/1000);
-      if(time)time.textContent='剩余 '+Math.floor(seconds/60)+' 分 '+seconds%60+' 秒';
-      ticker=setTimeout(tick,time?Math.min(1000,left):left);
+      if(time){
+        const seconds=Math.ceil(left/1000);
+        const minutes=Math.floor(seconds/60);
+        time.dateTime='PT'+seconds+'S';
+        const hours=minutes>=60?Math.floor(minutes/60)+':':'';
+        time.textContent=hours+String(minutes%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+        time.setAttribute('aria-label',`剩余${minutes}分${seconds%60}秒`);
+      }
+      const timer=setTimeout(tick,time?Math.min(1000,left):left);
+      if(root===main)ticker=timer;else visitTicker=timer;
       return;
     }
     p.action=p.activity=p.until=null;
-    if(time)time.textContent='已结束，可以安排新活动';
-    const badge=main.querySelector('.presence');
-    if(badge)badge.outerHTML=presence(p).value;
-    const img=main.querySelector('.character');
+    if(heading)heading.innerHTML=companionHeading(p).value;
+    const img=root.querySelector('.character');
     if(img && img.src!==standee(p))img.outerHTML=character(p).value;
-    motion?.reveal(main.querySelectorAll('.presence,.cooldown'));
+    motion?.reveal(root.querySelectorAll('.presence'));
   }
   tick();
 }
 
 
 function modal(title, content) {
+  clearTimeout(visitTicker);
   dialogVersion++;
   const height=popup.open?popup.offsetHeight:0;
   popup.innerHTML = html`<div class="modal-title"><h2 id="popup-title">${title}</h2>
@@ -990,6 +1242,8 @@ function loadingModal(title) {
   return dialogVersion;
 }
 async function request(endpoint, body) {
+  const version=routeVersion;
+  const writing=body && endpoint!=='visit';
   let result;
   try {
     const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
@@ -997,16 +1251,17 @@ async function request(endpoint, body) {
       status:response.status,ok:response.ok,data:await response.json().catch(()=>null)
     }));
   } catch {
-    throw new PanelError(body?'网络中断，请先刷新确认操作结果。':'连接超时或网络中断，请重新加载。');
+    throw new PanelError(writing?'网络中断，请先刷新确认操作结果。':'连接超时或网络中断，请重新加载。');
   }
   const {status,ok,data}=result;
-  if(status===401) {
+  if(status===401 && version===routeVersion) {
+    pages.clear();
     if(awaitingCookie)throw new PanelError('无法保存登录状态，请允许浏览器使用 Cookie 后重试。',status);
     await authorize();
     throw new PanelError('正在重新授权…',status);
   }
   if(ok)awaitingCookie=false;
-  if(!ok || !data)throw new PanelError(data?.message || (body?'操作结果暂时无法确认，请刷新后查看。':'服务暂不可用，请稍后重试。'),status);
+  if(!ok || !data)throw new PanelError(data?.message || (writing?'操作结果暂时无法确认，请刷新后查看。':'服务暂不可用，请稍后重试。'),status);
   return data;
 }
 function playEndpoint(tab,key,room) {
@@ -1024,16 +1279,21 @@ function setRoom(room) {
   history.replaceState(null,'',url(path,query)+location.hash);
   navigation();
 }
-async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
+async function loadPlay(choice,{entering=false,refreshing=false,reselect=false}={}) {
+  const version=routeVersion;
   const picking=!playPages.includes(section);
   const stamp=picking?loadingModal('今日抽卡'):null;
   const room=reselect?'':choice?.room || activeRoom;
   const saved=!room && !choice && lastChoice();
   const key=choice?.key || saved;
   const tab=picking?'profile':section;
-  if(!picking && !refreshing){
-    loadingPage();
-    if(choice || reselect)setRoom(room);
+  if(!picking && !entering){
+    pages.clear();
+    direction=0;
+    if(!refreshing){
+      loadingPage();
+      if(choice || reselect)setRoom(room);
+    }
   }
   try {
     let next;
@@ -1042,11 +1302,12 @@ async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
     } catch(err) {
       // A saved preference can expire. A link or explicit selection must never
       // silently fall back to a different conversation.
+      if(version!==routeVersion)return;
       if(!saved || err.status!==403)throw err;
       forgetChoice();
       next=await request(playEndpoint(tab));
     }
-    if(picking && (stamp!==dialogVersion || !popup.hasAttribute('open')))return;
+    if(version!==routeVersion || picking && (stamp!==dialogVersion || !popup.hasAttribute('open')))return;
     const current=next.choices.find(c=>c.key===next.key);
     if(!current?.key || !current.room || !next.revision || next.state===undefined ||
        (room && current.room!==room) ||
@@ -1066,10 +1327,12 @@ async function loadPlay(choice,{refreshing=false,reselect=false}={}) {
       setRoom(current.room);
       rememberChoice(current);
       renderPlay(previous);
+      rememberPage(next);
     }
     if(reselect)chooseProfile(next.choices,current.room,c=>loadPlay(c),false);
   } catch(err) {
-    if(picking && (stamp!==dialogVersion || !popup.hasAttribute('open')))return;
+    if(version!==routeVersion || picking && (stamp!==dialogVersion || !popup.hasAttribute('open')))return;
+    if(err.status===403)pages.clear();
     const content=html`<p role="alert">${errorText(err)}</p><div class="choices">
       <button type="button" class="retry">${icon('refresh')}重新加载</button>
       ${room?html`<button type="button" class="reset-room">${icon('book')}查看可用档案</button>`:''}</div>`;
@@ -1091,8 +1354,7 @@ const confirmActions = {
   start:['开始养成','在当前会话领养丛雨。'],
   checkpoint:['载入存档','好感度恢复到最近的存档点，保留金币和抽卡记录。'],
   readopt:['重新领养','好感度将清零，金币保留。此操作无法撤销。'],
-  unbind:['解除绑定','此会话将无法再访问这份档案。建议先获取绑定码。'],
-  code:['获取绑定码','绑定码仅供本人在同一机器人下共享档案，切勿转发。'],
+  unbind:['解除绑定','此会话将无法再访问这份档案。若要保留进度，请先确认其他会话仍在使用它。'],
   draw:['今日抽卡','每个会话每天可抽一次，已抽过会打开今天的记录。']
 };
 function confirmDialog(op, title, content, value='', label='确认') {
@@ -1121,9 +1383,10 @@ async function openInfo(op) {
   if (version!==dialogVersion||!popup.hasAttribute('open')) return;
   if(ad) {
     const text=op==='reward'?'/激励':'/广告复活';
-    modal(title,html`<strong>今天还可发送 ${data.remaining} 次激励</strong><p>${data.pending?'已有待观看的激励，请到机器人私聊查看。':!data.remaining?'今日次数已用完，明天再来吧。':
-      html`在「${chosen()}」发出指令，再到 QQ 机器人私聊观看广告，奖励在平台确认后到账。`}</p>
-      ${data.pending||!data.remaining?'':html`<button class="copy" data-copy="${text}">复制指令 ${text}</button>`}
+    modal(title,html`<strong>今天还可领取 ${data.remaining} 次激励</strong><p>金币到账或复活成功才算一次。</p>
+      <p>${data.pending?'已有待观看的激励，请回到收到广告的 QQ 会话继续观看。':!data.remaining?'今日已达上限，明天再来吧。':
+      html`在「${chosen()}」发出指令，再由你本人在同一会话看完广告。`}</p>
+      ${data.pending||!data.remaining?'':html`<button class="copy" data-copy="${text}"><span>复制指令</span><code>${text}</code></button>`}
       ${trigger('refresh','刷新档案','refresh')}`);
   } else if(op==='pool') modal(title,poolView(data));
   else showRanking(data);
@@ -1164,6 +1427,132 @@ async function loadRankPortraits(rows,version) {
       ? face(row.name,src) : row.self?myFace():face(row.name)).value;
   });
 }
+const worldBoards = {
+  favor:['好感度','heart'], coins:['金币','coin'],
+  favorTotal:['好感贡献','heart'], coinTotal:['金币贡献','coin']
+};
+const sceneLoading=kind=>html`<div class="scene-loading ${kind}" role="status" aria-label="正在加载">
+  <i></i><i></i><i></i><i></i></div>`;
+const boardTime=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const visitorTime=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const sceneOpen=stamp=>stamp===dialogVersion && popup.hasAttribute('open');
+function sceneError(err) {
+  return html`<div class="scene-error"><p role="alert">${errorText(err)}</p>
+    <button class="primary" data-retry>${icon('refresh')}重新加载</button></div>`;
+}
+function boardEntry(row,board,podium=false){
+  const player=board.endsWith('Total');
+  const symbol=worldBoards[board][1];
+  const score=BigInt(row.value).toLocaleString('zh-CN');
+  const badge=row.self?html`<small class="your-rank">${player?'我':'当前档案'}</small>`:'';
+  const label=player?html`<bdi>${row.target}</bdi>`:relationBadge(row.level);
+  return html`<button data-visit="${row.rank}" class="world-row ${row.self?'mine':''}">
+    <span class="position" aria-label="第 ${row.rank} 名">${row.rank}</span>
+    ${podium?chibi(['玩耍','抱抱','摸摸'][row.rank-1]):''}
+    <span class="world-name"><bdi>${row.name}</bdi>
+      <span>${icon(scopeIcon(row.scope))}${label}${badge}</span>
+    </span>
+    <strong class="world-score ${symbol}">${icon(symbol)}<span>${score}</span></strong>
+    ${podium?'':icon('next')}
+  </button>`;
+}
+async function openLeaderboard(board='favor',page=0,restore) {
+  const title=html`${icon('trophy')}全服排行榜`;
+  const bot=selectedChoice().bot;
+  const tabs=html`<div class="rank-tabs world-tabs" role="group" aria-label="排行类型">
+    ${Object.entries(worldBoards).map(([key,[label,symbol]])=>html`<button data-world="${key}" aria-pressed="${key===board}">
+      <i aria-hidden="true"></i>${icon(symbol)}${label}</button>`)}
+    </div>`;
+  function render(content){
+    modal(title,html`<div class="world">${tabs}${content}</div>`);
+    for(const button of popup.querySelectorAll('[data-world]'))button.onclick=()=>{
+      if(button.dataset.world!==board)openLeaderboard(button.dataset.world);
+    };
+  }
+  render(sceneLoading('world-loading'));
+  const stamp=dialogVersion;
+  try {
+    const endpoint=playEndpoint('leaderboard',game.key,selectedChoice().room);
+    const data=await request(endpoint+'&board='+board);
+    if(!sceneOpen(stamp))return;
+    if(data.board!==board || !Array.isArray(data.rows))throw new Error();
+    const rows=data.rows;
+    const pages=Math.max(1,Math.ceil(rows.length/10));
+    function showBoard(index){
+      const items=rows.slice(index*10,index*10+10);
+      const podium=index===0 && items.length>=3;
+      render(html`<div class="board-info">
+        <span>${icon('leaf')}<bdi>${bot}</bdi></span>
+        <span>前 100 名</span>
+        <time datetime="${data.updatedAt}">${boardTime.format(new Date(data.updatedAt))} 更新</time>
+      </div>
+      ${rows.length?html`<p class="visit-notice">${board.endsWith('Total')?'点玩家可去贡献最高的档案串门。':'点档案可串门。'}对方会看到你的来访记录。</p>
+        ${podium?html`<div class="podium">${items.slice(0,3).map(row=>boardEntry(row,board,true))}</div>`:''}
+        <div class="world-list">${items.slice(podium?3:0).map(row=>boardEntry(row,board))}</div>
+        ${pages>1?html`<div class="board-pages">
+          <button data-step="-1" ${index===0?'disabled':''}>${icon('prev')}上一页</button>
+          <span>第 ${index+1} 页，共 ${pages} 页</span>
+          <button data-step="1" ${index+1===pages?'disabled':''}>下一页${icon('next')}</button>
+        </div>`:''}`:html`<div class="no-rank">${chibi('start')}暂无上榜记录</div>`}`);
+      for(const button of popup.querySelectorAll('[data-step]'))button.onclick=()=>showBoard(index+Number(button.dataset.step));
+      for(const button of popup.querySelectorAll('[data-visit]'))button.onclick=()=>{
+        const rank=Number(button.dataset.visit);
+        const position={rank,top:popup.scrollTop};
+        openVisit(rows[rank-1],()=>openLeaderboard(board,index,position));
+      };
+    }
+    showBoard(Math.min(page,pages-1));
+    if(restore){
+      popup.scrollTop=restore.top;
+      popup.querySelector('[data-visit="'+restore.rank+'"]')?.focus({preventScroll:true});
+    }
+  } catch(err) {
+    if(!sceneOpen(stamp))return;
+    render(sceneError(err));
+    popup.querySelector('[data-retry]').onclick=()=>openLeaderboard(board,page,restore);
+  }
+}
+async function openVisit(row,back) {
+  const title=html`${icon('leaf')}串门`;
+  function render(body){
+    modal(title,html`<button class="back-board" data-back-board>${icon('prev')}返回排行榜</button>${body}`);
+    popup.querySelector('[data-back-board]').onclick=back;
+  }
+  render(sceneLoading('visit-loading'));
+  const stamp=dialogVersion;
+  try {
+    const data=await request('visit',{visitId:row.visitId});
+    if(!sceneOpen(stamp))return;
+    render(html`<section class="guest">
+        <div class="guest-name">${icon(scopeIcon(row.scope))}<bdi>${row.target}</bdi><small>只读</small></div>
+        ${companionCard(data.state,true)}${meters(data.state)}
+      </section>`);
+    trackActivity(data.state,Date.parse(data.serverTime)-Date.now(),popup);
+  } catch(err) {
+    if(!sceneOpen(stamp))return;
+    render(sceneError(err));
+    popup.querySelector('[data-retry]').onclick=()=>openVisit(row,back);
+  }
+}
+async function openVisitors(){
+  const title=html`${icon('people')}最近访客`;
+  modal(title,sceneLoading('visitor-loading'));
+  const stamp=dialogVersion;
+  try {
+    const endpoint=playEndpoint('visitors',game.key,selectedChoice().room);
+    const {visitors}=await request(endpoint+'&revision='+encodeURIComponent(game.revision));
+    if(!sceneOpen(stamp))return;
+    modal(title,html`${targetLabel()}<p class="visit-notice">保留近 30 天的 50 位访客，每人只显示最近一次来访。</p>
+      ${visitors.length?html`<div class="visitor-list">${visitors.map(v=>html`
+        <div>${face(v.name)}<bdi>${v.name}</bdi>
+          <time datetime="${v.time}">${visitorTime.format(new Date(v.time))}</time>
+        </div>`)}</div>`:html`<div class="no-rank">${chibi('start')}还没有人来串门</div>`}`);
+  } catch(err) {
+    if(!sceneOpen(stamp))return;
+    modal(title,sceneError(err));
+    popup.querySelector('[data-retry]').onclick=openVisitors;
+  }
+}
 function mediaView(data) {
   cursor=data.cursor || '';
   modal(cursor?'丛雨语录':'随机表情包',html`
@@ -1172,20 +1561,76 @@ function mediaView(data) {
       ${data.audio?html`<audio controls src="${data.audio}"></audio>`:html`<p>语音暂不可用。</p>`}
       <div class="choices">${command('previous','上一句',cursor)}${command('voice','随机一句')}${command('next','下一句',cursor)}</div>`:command('picture','换一张')}`);
 }
+function bindingSummary(label,c) {
+  return html`<div class="binding-summary">
+    ${icon(scopeIcon(c.scope))}<div class="profile-copy">
+      <small>${label}${relationBadge(c.level)}</small>
+      <b>${c.scope==='c2c'?'我的私聊':profileName(c)}</b>
+    </div></div>`;
+}
+function confirmBinding(source,target,op) {
+  const replace=Boolean(target.profile);
+  modal(replace?'换绑档案':'绑定档案',html`
+    <div class="binding-pair">${bindingSummary('档案来源',source)}${bindingSummary('绑定到',target)}</div>
+    ${replace?html`<p class="binding-warning">目标会话将离开原档案，两份进度不会合并。若没有其他会话使用原档案，你将无法再访问它。</p>`:''}
+    <p>绑定后双方共享养成进度和金币，抽卡记录各自保留。</p>
+    <div class="binding-buttons">${trigger(op,'重新选择','refresh')}
+      <button class="primary">${replace?'确认换绑':'确认绑定'}</button></div>`);
+  popup.querySelector('.primary').onclick=()=>submit(replace?'rebind':'bind',source.key,{source,target});
+}
+async function chooseBinding(op) {
+  if(!game.manager)return;
+  const share=op==='share';
+  const title=share?'选择要绑定的群聊':'选择已有档案';
+  const version=loadingModal(title);
+  let data;
+  try {
+    data=await request(playEndpoint('bindings',game.key,selectedChoice().room));
+  } catch(err) {
+    if(version===dialogVersion && popup.hasAttribute('open'))
+      modal(title,html`<p role="alert">${errorText(err)}</p>${trigger(err.status===403?'refresh':op,'重新加载','refresh')}`);
+    return;
+  }
+  if(version!==dialogVersion || !popup.hasAttribute('open'))return;
+  const {current}=data;
+  if(current?.key!==game.key || current.revision!==game.revision || current.room!==selectedChoice().room)
+    return modal(title,html`<p role="alert">当前档案已变更，请刷新后重新选择。</p>${trigger('refresh','刷新档案','refresh')}`);
+  // Preserve individual group names even when several groups share a profile.
+  const choices=data.choices.filter(c=>share?c.scope==='group':c.profile);
+  modal(title,html`
+    ${bindingSummary(share?'档案来源':'绑定到',current)}
+    <p>${share?'选中的群将共享这份档案。':'当前会话将使用你选择的档案。'}仅显示使用同一机器人，且由你担任群主或 QQ 管理员的群聊。</p>
+    ${choices.length>5?html`<label class="profile-search">${icon('search')}<input type="search" placeholder="搜索名称" aria-label="搜索名称"></label>`:''}
+    <div class="profile-list">${choices.map((_,i)=>profileRow(choices,[i]))}</div>
+    ${choices.length?html`<p hidden>没有匹配的结果</p>`:html`<p>${share?'暂无可绑定的群聊。':'暂无可用的其他档案。'}</p>`}`);
+  const rows=popup.querySelectorAll('.profile-row');
+  rows.forEach((row,i)=>{
+    row.onclick=()=>share?confirmBinding(current,choices[i],op):confirmBinding(choices[i],current,op);
+  });
+  const input=popup.querySelector('input');
+  if(input)input.oninput=()=>{
+    const search=input.value.trim().toLowerCase();
+    rows.forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(search);});
+    popup.querySelector('.profile-list + p').hidden=Array.from(rows).some(row=>!row.hidden);
+  };
+}
 async function openAction(op,name) {
   if(op==='close')return closeDialog(popup.hasAttribute('open')?popup:main.querySelector('dialog'));
   if(op==='refresh') { if(popup.hasAttribute('open'))closeDialog(popup);return loadPlay(); }
   if(op==='pick') return loadPlay();
+  if(op==='leaderboard')return openLeaderboard();
+  if(op==='visitors')return openVisitors();
   if(['ranking','pool','reward','revive'].includes(op)) return openInfo(op);
   if(op==='picture') return submit(op);
-  if(op==='help') return modal('养成说明',html`<p>在页面顶部切换养成档案。互动、金币和购买都使用选中的档案。通过绑定码共享的档案只显示一次，展开后可选择关联会话，抽卡仍按会话分别记录。</p>
+  if(op==='share'||op==='bind')return chooseBinding(op);
+  if(op==='help') return modal('养成说明',html`<p>在页面顶部切换养成档案。互动、金币和购买都使用选中的档案。共享档案只显示一次，展开后可选择关联会话，抽卡按会话分别记录。</p>
+    <p>在「更多」中点「绑定群聊」，选择要共享档案的群。涉及的每个群都需要你是群主或 QQ 管理员。</p>
     <p>通过互动增加好感度，打工获取金币。元气越低，行动耗时越长。好感度超过 2000 后可约会。</p>
     <p>饱腹会随时间下降，过低会损失健康。可到商店喂食、用药、送礼，或每天向丛雨道早晚安。</p>`);
-  if(op==='voice'||op==='phone'||op==='bind') {
+  if(op==='voice'||op==='phone') {
     const [title,label,description]={
       voice:['丛雨语录','搜索台词','输入中文或日文关键词，留空随机播放。'],
-      phone:['绑定手机号','手机号','仅保存手机号摘要。若该号码已绑定其他档案，将改绑到当前档案。'],
-      bind:['使用绑定码','一次性绑定码','当前会话将切换到绑定码对应的档案，原有绑定会被替换。']
+      phone:['绑定手机号','手机号','仅保存手机号摘要。若该号码已绑定其他档案，将改绑到当前档案。']
     }[op];
     return modal(title,html`${targetLabel()}<p>${description}</p>
       <form class="entry" data-entry="${op}" autocomplete="off">
@@ -1223,32 +1668,46 @@ async function openAction(op,name) {
   const [title,description]=confirmActions[op];
   confirmDialog(op,title,html`${chibi(op)}<p>${description}</p>`,'',title);
 }
-async function submit(op,value='') {
+async function submit(op,value='',binding) {
   if(busy) return;
   busy=true;
+  const version=routeVersion;
+  const choice=selectedChoice();
   const media=['picture','voice','previous','next'].includes(op);
+  let operation;
+  if(!media)pages.clear();
   loadingModal(media?'正在查找':'正在处理');
   try {
     const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-    const result=await request('operate',{id,op,value,key:game.key,revision:game.revision});
-    if(result.number) return location.assign(url('draw/'+result.number,{room:selectedChoice().room}));
+    const target=binding?.target || game;
+    operation=request('operate',{id,op,value,key:target.key,revision:target.revision,sourceRevision:binding?.source.revision});
+    if(!media)pendingWrite=operation;
+    const result=await operation;
+    if(version!==routeVersion)return;
+    if(result.number) return navigate(url('draw/'+result.number,{room:choice.room}));
     if(media) return mediaView(result);
     const scene=op==='action'?value:op==='buy'?game.goods.find(i=>i.name===value)?.category:
       ['readopt','checkpoint'].includes(op)?'start':op;
-    await loadPlay(selectedChoice(),{refreshing:true});
+    await loadPlay(choice,{refreshing:true});
+    if(version!==routeVersion)return;
     modal(result.title || (result.changes?result.message:'操作完成'),html`
       ${chibi(scene,'feedback')}
       ${result.changes?html`${effects(result.changes)}<div class="rank">剩余金币${cost(result.balance)}</div>`:html`<p>${result.message}</p>`}
-      ${result.code?html`<button class="copy" data-copy="${result.code}">${result.code}</button>`:''}
       <button class="primary" data-open="close">知道了</button>`);
   } catch(err) {
-    if(!media && playPages.includes(section))await loadPlay(selectedChoice(),{refreshing:true});
+    if(version!==routeVersion)return;
+    if(!media && playPages.includes(section))await loadPlay(choice,{refreshing:true});
+    if(version!==routeVersion)return;
     modal(media?'素材暂不可用':'操作提示',html`<p>${errorText(err)}</p>${media&&op!=='picture'?trigger('voice','重新搜索','search'):''}`);
-  } finally {busy=false;}
+  } finally {
+    if(pendingWrite===operation)pendingWrite=null;
+    if(version===routeVersion)busy=false;
+  }
 }
 popup.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
 popup.addEventListener('close',()=>{
   if(popup.hasAttribute('open'))return;
+  clearTimeout(visitTicker);
   const closed=++dialogVersion;
   popup.querySelector('audio')?.pause();
   const clear=()=>{if(closed===dialogVersion)popup.innerHTML='';};
@@ -1268,11 +1727,14 @@ document.addEventListener('click',async e=>{
       b.textContent='已复制';
       setTimeout(()=>{b.textContent=copy;},1500);
     } else if(tab){
-      if(tab==='feed') return location.assign(url('shop')+'#feed');
+      if(tab==='feed') return navigate(url('shop')+'#feed');
       if(b.getAttribute('aria-pressed')==='true')return;
       const direction=selectTab(b);
       const shopTab=section==='shop';
-      if(shopTab)category=tab;else group=tab;
+      if(shopTab){
+        category=tab;
+        if(location.hash==='#feed')history.replaceState(null,'',url(path,query));
+      }else group=tab;
       const list=main.querySelector(shopTab?'.goods':'.tasks');
       list.innerHTML=escape(shopTab?itemButtons():taskButtons());
       motion?.list(list,direction);
