@@ -1191,13 +1191,13 @@ function itemButtons(){
         <b>${i.name}</b><small>${benefit(i)}</small><div>${cost(i.price)}<i>＋</i></div></button>`);
 }
 const imageStyles = {
-  huajian:['花笺版','新版，默认使用','leaf'],
+  huajian:['花笺版','默认使用新版图文回执','leaf'],
   classic:['经典版','沿用旧版排版和文字回执','book'],
 };
 function imageStyleDialog() {
   const current=game.state.imageStyle;
   modal('图片风格',html`${targetLabel()}
-    <p>点击风格即可切换 QQ 养成回复。只对当前会话生效，卡面和抽卡规则保持不变。</p>
+    <p>切换只影响当前会话的 QQ 养成回复。卡面和抽卡规则不变。</p>
     <div class="image-styles">
       ${Object.entries(imageStyles).map(([key,[name,hint,symbol]])=>html`
         <button data-op="image_style" data-value="${key}" aria-pressed="${key===current}" ${key===current?'disabled':''}>
@@ -1782,7 +1782,7 @@ function renderNotifications(focus){
   const once=game.once;
   const remaining=Date.parse(once?.until)-Date.now()-(offset || 0);
   const covered=settings.complete || (settings.own && once?.mine);
-  const enabled=settings.own || settings.hungry || settings.danger || settings.complete || settings.quiet ||
+  const anyEnabled=settings.own || settings.hungry || settings.danger || settings.complete || settings.quiet ||
     (remaining>0 && once.subscribed);
   function option(key,symbol,name,hint,enabled=settings[key]){
     const choice=(value,label,selected)=>html`<label>
@@ -1816,8 +1816,8 @@ function renderNotifications(focus){
     <div class="notify-list">
       ${option('quiet','moon','夜间免打扰','北京时间 23:00 到次日 08:00 不 @ 我')}
     </div>
-    <button class="notify-off" data-op="notify_off" aria-describedby="notify-off-hint" ${enabled?'':'disabled'}>
-      ${enabled?'关闭全部提醒':'已关闭全部提醒'}
+    <button class="notify-off" data-op="notify_off" aria-describedby="notify-off-hint" ${anyEnabled?'':'disabled'}>
+      ${anyEnabled?'关闭全部提醒':'已关闭全部提醒'}
     </button>
     <small id="notify-off-hint">同时取消本次订阅并关闭夜间免打扰。</small>`.value;
   if(remaining>0){
