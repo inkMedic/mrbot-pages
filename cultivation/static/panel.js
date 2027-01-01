@@ -1,9 +1,9 @@
 // The standalone upload has an index page at the site root and needs no SPA rewrite.
 const external = document.documentElement.hasAttribute('data-standalone') || location.origin === 'https://msbot.nappig.com';
 const home = external ? '/' : new URL('../',import.meta.url).pathname;
-const backend = external ? 'https://apis.pilitek.com/ytgame/cultivation/remote/' : home;
-const sessionKey = 'cv-session';
+const backend = external ? 'https://apis.nappig.com/ytgame/cultivation/remote/' : home;
 const proofKey = 'cv-proof';
+let awaitingCookie = false;
 const titles = {album: '我的卡册', stats: '抽卡统计', profile: '养成', shop:'商店', more:'更多', draw: '抽卡详情'};
 const notices = {
   cancelled: 'QQ 授权未完成，请重新登录。',
@@ -496,10 +496,7 @@ async function apiFetch(endpoint, init={}, read=r=>r) {
   try {
     const options={cache:'no-store',...init,signal:controller.signal};
     if(external) {
-      const headers = new Headers(init.headers);
-      const token = sessionStorage.getItem(sessionKey);
-      if(token) headers.set('Authorization','Bearer '+token);
-      Object.assign(options,{headers,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+      Object.assign(options,{credentials:'include',redirect:'error',referrerPolicy:'no-referrer'});
     }
     return await read(await fetch(backend+endpoint,options));
   } finally {
@@ -532,7 +529,6 @@ async function authorize(){
   const login=new URLSearchParams(query);
   login.set('pagePath',path);
   if(external) {
-    sessionStorage.removeItem(sessionKey);
     const verifier=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
       .replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
     sessionStorage.setItem(proofKey,verifier);
@@ -549,19 +545,12 @@ async function connect(){
     const verifier=sessionStorage.getItem(proofKey);
     sessionStorage.removeItem(proofKey);
     if(!verifier) throw new Error();
-    const {token}=await apiFetch('exchange',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ticket,verifier})},response=>{
-        if(!response.ok)throw new Error();
-        return response.json();
-      });
-    if(!token)throw new Error();
-    sessionStorage.setItem(sessionKey,token);
+    const result=await apiFetch('exchange',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ticket,verifier})});
+    if(result.status!==204)throw new Error();
+    awaitingCookie=true;
   }
-  if(!sessionStorage.getItem(sessionKey)){
-    await authorize();
-    return false;
-  }
-  return true;
+  // A new tab can reuse the HttpOnly cookie. Only an API 401 should start OAuth.
 }
 
 async function load() {
@@ -583,7 +572,7 @@ async function load() {
   loadingPage();
   if(external) {
     try {
-      if(!await connect())return;
+      await connect();
     } catch {
       notice('登录未完成，请允许网站使用会话存储，并在同一浏览器标签页中重试。','重新登录',url(path,query));
       return;
@@ -639,7 +628,6 @@ if(external) {
     try {
       const r=await apiFetch('logout',{method:'POST'});
       if(!r.ok) throw new Error();
-      sessionStorage.removeItem(sessionKey);
       location.replace('/?auth=logout');
     } catch {
       notice('退出未完成，请重新加载再试。','重新加载',location.href);
@@ -1013,9 +1001,11 @@ async function request(endpoint, body) {
   }
   const {status,ok,data}=result;
   if(status===401) {
+    if(awaitingCookie)throw new PanelError('无法保存登录状态，请允许浏览器使用 Cookie 后重试。',status);
     await authorize();
     throw new PanelError('正在重新授权…',status);
   }
+  if(ok)awaitingCookie=false;
   if(!ok || !data)throw new PanelError(data?.message || (body?'操作结果暂时无法确认，请刷新后查看。':'服务暂不可用，请稍后重试。'),status);
   return data;
 }
