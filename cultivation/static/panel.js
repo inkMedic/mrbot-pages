@@ -49,8 +49,9 @@ function readRoute(target) {
   }
   activeRoom=query.get('room') || '';
   if(!activeRoom)query.delete('room');
-  if(section==='more' && activeRoom && target.searchParams.get('open')==='notifications'){
-    query.set('open','notifications');
+  const open=target.searchParams.get('open');
+  if(section==='more' && activeRoom && ['notifications','welcome'].includes(open) && target.searchParams.getAll('open').length===1){
+    query.set('open',open);
   }
 }
 
@@ -1205,13 +1206,128 @@ function imageStyleDialog() {
         </button>`)}
     </div>`);
 }
+const welcomeModes={gif:'只发 GIF',markdown:'Markdown 图文',text:'仅发文案'};
+function welcomeValues(form) {
+  const data=new FormData(form);
+  return {enabled:data.has('enabled'),show_unsubscribe:data.has('show_unsubscribe'),mode:data.get('mode'),
+    clips:data.getAll('clips').map(Number),lines:data.getAll('lines').map(Number)};
+}
+function welcomeDialog() {
+  const w=game.welcome;
+  if(!w || !game.manager)return modal('入群欢迎',html`<p>当前群聊暂不可设置入群欢迎。请确认群聊和管理员身份。</p>`);
+  const picture=(id,alt,type)=>html`<img ${external?'data-art':'src'}="${backend}art/welcome-${id}.${type}" alt="${alt}" width="600" height="${type==='banner.gif'?200:360}">`;
+  const option=(name,id,content)=>html`<label>
+    <input type="checkbox" name="${name}" value="${id}" ${w[name].includes(id)?'checked':''}>
+    <span>${content}<i>${icon('check')}</i></span></label>`;
+  const list=(name,label,options)=>html`<section data-pool="${name}">
+    <div class="welcome-heading"><h3>${label}</h3><small></small>
+      <button type="button" data-all="${name}">全选</button></div>
+    <div class="welcome-${name}">${options}</div></section>`;
+  modal(html`${icon('people')}入群欢迎`,html`
+    <form class="welcome-form" data-entry="welcome">
+      <div class="welcome-room">${targetLabel()}
+        <label><input type="checkbox" name="enabled" ${w.enabled?'checked':''}><span>开启欢迎</span></label>
+      </div>
+      <div class="welcome-modes" role="radiogroup" aria-label="发送方式">
+        ${Object.entries(welcomeModes).map(([mode,title])=>html`<label>
+          <input type="radio" name="mode" value="${mode}" ${mode===w.mode?'checked':''}><span>${title}</span>
+        </label>`)}
+      </div>
+      <div class="welcome-edit">
+        <div class="welcome-pools">
+          ${list('clips','欢迎动图',w.clipOptions.map(c=>option('clips',c.id,html`
+            ${picture(c.id,'','webp')}<b>${c.name}</b><small class="welcome-quote">${c.caption}</small>`)))}
+          ${list('lines','欢迎文案',w.lineOptions.map(l=>option('lines',l.id,l.body)))}
+        </div>
+        <section class="welcome-preview">
+          <div class="welcome-heading"><h3>消息预览</h3><button type="button" data-shuffle>${icon('refresh')}换一组</button></div>
+          <div class="welcome-message" aria-live="polite"><div></div><div></div></div>
+          <label class="welcome-link">
+            <input type="checkbox" name="show_unsubscribe" ${w.show_unsubscribe?'checked':''}>
+            <span>显示「退订」蓝字</span>
+          </label>
+          <small class="welcome-tip"></small>
+        </section>
+      </div>
+      <div class="welcome-save"><small role="status"></small><button class="primary" type="submit">保存设置</button></div>
+    </form>`);
+  const form=popup.querySelector('.welcome-form');
+  const sample={}, preview=form.querySelector('.welcome-message');
+  const shuffle=form.querySelector('[data-shuffle]');
+  function update(changed,rotate=false) {
+    const v=welcomeValues(form);
+    let error='',variable=false;
+    const paired=v.mode==='markdown';
+    form.classList.toggle('welcome-paired',paired);
+    form.querySelector('[data-pool="clips"] h3').textContent=paired?'动图和欢迎语':'欢迎动图';
+    for(const name of ['clips','lines']){
+      const section=form.querySelector('[data-pool="'+name+'"]');
+      const ids=v[name],inputs=section.querySelectorAll('input');
+      section.hidden=name==='clips'?v.mode==='text':v.mode!=='text';
+      if(section.hidden){
+        // A temporarily empty, hidden pool should not prevent saving another mode.
+        if(!ids.length)inputs.forEach(input=>input.checked=w[name].includes(Number(input.value)));
+        continue;
+      }
+      const unit=paired?'组':name==='clips'?'张':'条';
+      section.querySelector('small').textContent=`${inputs.length} ${unit}中已选 ${ids.length} ${unit}`;
+      section.querySelector('button').textContent=ids.length===inputs.length?'清空':'全选';
+      if(!ids.length){
+        error=error || (name==='clips'?'请至少选择一张动图。':'请至少选择一条文案。');
+        continue;
+      }
+      variable ||= ids.length>1;
+      if(changed?.name===name && changed.checked)sample[name]=Number(changed.value);
+      if(rotate || !ids.includes(sample[name])){
+        const pool=ids.length>1?ids.filter(id=>id!==sample[name]):ids;
+        sample[name]=pool[Math.floor(Math.random()*pool.length)];
+      }
+    }
+    const photo=preview.firstElementChild, copy=preview.lastElementChild;
+    photo.hidden=v.mode==='text'||!v.clips.length;
+    const type=v.mode==='markdown'?'banner.gif':'gif';
+    const file=sample.clips+'.'+type;
+    if(!photo.hidden && photo.dataset.file!==file){
+      const clip=w.clipOptions.find(c=>c.id===sample.clips);
+      photo.dataset.file=file;
+      photo.innerHTML=picture(clip.id,clip.name,type).value;
+      loadArt(photo);
+    }
+    copy.hidden=v.mode==='gif'||Boolean(error);
+    if(!copy.hidden){
+      const line=paired?w.clipOptions.find(c=>c.id===sample.clips).caption:
+        w.lineOptions.find(l=>l.id===sample.lines).body;
+      copy.innerHTML=html`<b>@新成员</b> ${line}${v.show_unsubscribe?html` <span>退订</span>`:''}`.value;
+    }
+    preview.hidden=photo.hidden && copy.hidden;
+    shuffle.hidden=!variable || Boolean(error);
+    form.querySelector('.welcome-link').hidden=v.mode==='gif';
+    form.querySelector('.welcome-tip').textContent=v.mode==='gif'?'只发一张动图，不附带文案。':
+      (v.show_unsubscribe?'群主或 QQ 管理员可通过「退订」关闭本群欢迎。':'隐藏蓝字后，仍可用「/入群欢迎 关闭」退订。');
+    const status=form.querySelector('[role=status]');
+    status.textContent=error || (!v.enabled?'欢迎已关闭，保存后会保留选择。':
+      variable?(paired?'每次随机选一组，动图和欢迎语一起发送。':'每次从勾选项中随机抽取。'):'每次都发送当前选择。');
+    status.classList.toggle('invalid',Boolean(error));
+    form.querySelector('[type=submit]').disabled=Boolean(error);
+  }
+  form.onchange=e=>update(e.target);
+  shuffle.onclick=()=>update(null,true);
+  form.querySelectorAll('[data-all]').forEach(button=>button.onclick=()=>{
+    const inputs=[...button.closest('section').querySelectorAll('input')];
+    const select=inputs.some(input=>!input.checked);
+    inputs.forEach(input=>input.checked=select);
+    update();
+  });
+  update();
+}
 function management(p) {
   const style=imageStyles[p?.imageStyle]?.[0];
   if(!game.manager)return html`
     ${style?html`<div class="setting-label">${icon('album')}图片风格<span class="setting-state">${style}</span></div>`:''}
     <p>仅群主和 QQ 管理员可管理本群档案。</p>`;
-  if(!p)return '';
-  return html`
+  const welcome=game.welcome?html`<button data-open="welcome">${icon('people')}入群欢迎<span class="setting-state" data-enabled="${game.welcome.enabled}">${game.welcome.enabled?welcomeModes[game.welcome.mode]:'已关闭'}</span></button>`:'';
+  if(!p)return welcome;
+  return html`${welcome}
     ${style?html`<button data-open="image_style">${icon('album')}图片风格<span class="setting-state" data-enabled="true">${style}</span></button>`:''}
     <button data-open="recall">${icon('clock')}自动撤回<span class="setting-state" data-enabled="${p.autoDelete}">${p.autoDelete?'已开启':'已关闭'}</span></button>
     ${p.status==='active'?html`
@@ -1380,11 +1496,13 @@ async function loadPlay(choice,{entering=false,refreshing=false,reselect=false}=
       setRoom(current.room);
       rememberChoice(current);
       renderPlay(previous);
-      if(query.get('open')==='notifications'){
+      const open=query.get('open');
+      if(open==='notifications' || open==='welcome'){
         // A QQ link opens this group's own settings once, including after login.
         query.delete('open');
         history.replaceState(null,'',url(path,query));
-        openNotifications();
+        if(open==='welcome')welcomeDialog();
+        else openNotifications();
       }
       rememberPage(next);
     }
@@ -1443,10 +1561,14 @@ async function openInfo(op) {
   if (version!==dialogVersion||!popup.hasAttribute('open')) return;
   if(ad) {
     const text=op==='reward'?'/激励':'/广告复活';
-    modal(title,html`<strong>今天还可领取 ${data.remaining} 次激励</strong><p>金币到账或复活成功才算一次。</p>
-      <p>${data.pending?'已有待观看的激励，请回到收到广告的 QQ 会话继续观看。':!data.remaining?'今日已达上限，明天再来吧。':
-      html`在「${chosen()}」发出指令，再由你本人在同一会话看完广告。`}</p>
-      ${data.pending||!data.remaining?'':html`<button class="copy" data-copy="${text}"><span>复制指令</span><code>${text}</code></button>`}
+    const group=selectedChoice().scope==='group';
+    const guidance=op==='revive'?'请由发起人本人看完广告，复活丛雨不另发金币。':
+      group?'群友都可以看同一条广告。每人看完可为本群增加 50 金币，每条广告每人只计一次。':
+      '请本人在私聊中看完广告，获得 50 金币。';
+    modal(title,html`<p>${guidance}</p>
+      <p>${data.pending?'已有待观看的激励，请回到收到广告的 QQ 会话继续观看。':data.limited?'QQ 提示你今天的广告次数已用完，明天再来吧。':
+      html`在「${chosen()}」发出指令即可获取广告，次数以 QQ 提示为准。`}</p>
+      ${data.pending||data.limited?'':html`<button class="copy" data-copy="${text}"><span>复制指令</span><code>${text}</code></button>`}
       ${trigger('refresh','刷新档案','refresh')}`);
   } else if(op==='pool') modal(title,poolView(data));
   else showRanking(data);
@@ -1856,6 +1978,7 @@ async function openAction(op,name) {
   if(op==='leaderboard')return openLeaderboard();
   if(op==='visitors')return openVisitors();
   if(op==='notifications')return openNotifications();
+  if(op==='welcome')return welcomeDialog();
   if(op==='image_style')return imageStyleDialog();
   if(['ranking','pool','reward','revive'].includes(op)) return openInfo(op);
   if(op==='picture') return submit(op);
@@ -1969,6 +2092,7 @@ popup.addEventListener('close',()=>{
 popup.addEventListener('submit',e=>{
   e.preventDefault();
   const form=e.target, op=form.dataset.entry;
+  if(op==='welcome')return submit(op,JSON.stringify(welcomeValues(form)));
   submit(op,form.querySelector('input').value.trim());
 });
 document.addEventListener('click',async e=>{
